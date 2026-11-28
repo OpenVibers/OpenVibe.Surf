@@ -13,14 +13,23 @@
         if (!t || t.dataset.ticking || reduced()) return;
         t.dataset.ticking = '1';
         var start = performance.now() - 12384;
+        // 2026-11-28: twenty times a second, and only while the motif is on screen. Every frame, for as long as the page
+        // was open, the new text restyled, laid out and repainted the whole page (idle at 4x CPU: about 5 s of every 8).
+        var timer = 0;
         var tick = function () {
-            if (!document.body.contains(t)) return;
+            if (!document.body.contains(t)) { clearInterval(timer); timer = 0; return; }
             var ms = (performance.now() - start) % 59999, m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000), x = Math.floor(ms % 1000);
             t.textContent = m + ':' + String(s).padStart(2, '0') + '.' + String(x).padStart(3, '0');
             if (sp) sp.textContent = (1180 + Math.round(140 * Math.sin(ms / 700))).toLocaleString('en-US').replace(',', ' ');
-            requestAnimationFrame(tick);
         };
-        requestAnimationFrame(tick);
+        var run = function (on) {
+            if (on && !timer) { tick(); timer = setInterval(tick, 50); }
+            else if (!on && timer) { clearInterval(timer); timer = 0; }
+        };
+        var inView = true;
+        if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { inView = es[es.length - 1].isIntersecting; run(inView && !document.hidden); }).observe(t);
+        else run(true);
+        document.addEventListener('visibilitychange', function () { run(inView && !document.hidden); });
     }
 
     // ── Watch: the TV ─────────────────────────────────────────

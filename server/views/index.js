@@ -37,7 +37,9 @@ const signedInName = (me) => (me && me.signedIn && me.user && (me.user.display_n
 
 /** The run motif: a first-person view down two ramps, speed lines, the timer and the speed. */
 function runMotif() {
-    const lines = Array.from({ length: 9 }, (_, i) => `<i style="--i:${i}"></i>`).join('');
+    // Each line turns on its own holder and only moves inside it, so the compositor draws the motion (2026-11-28: the turn
+    // inside the keyframes read --i, which kept nine lines repainting the whole page every frame).
+    const lines = Array.from({ length: 9 }, (_, i) => `<b style="--i:${i}"><i></i></b>`).join('');
     return `<div class="sf-run" aria-hidden="true" data-sf-run>
 <svg class="sf-run-ramps" viewBox="0 0 400 260" preserveAspectRatio="none"><defs><linearGradient id="sf-rampL" x1="0" x2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".55"/><stop offset="1" stop-color="currentColor" stop-opacity=".12"/></linearGradient><linearGradient id="sf-rampR" x1="1" x2="0"><stop offset="0" stop-color="currentColor" stop-opacity=".55"/><stop offset="1" stop-color="currentColor" stop-opacity=".12"/></linearGradient></defs>
 <path d="M0 260 L170 112 L178 118 L40 260 Z" fill="url(#sf-rampL)"/><path d="M400 260 L230 112 L222 118 L360 260 Z" fill="url(#sf-rampR)"/>
