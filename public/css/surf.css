@@ -40,10 +40,13 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border-radius: 6p
     border: 1px solid color-mix(in srgb, var(--room-accent) 30%, var(--border, #1f2d47)); }
 .sf-run-ramps { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sf-run-speed { position: absolute; inset: 0; }
-.sf-run-speed i { position: absolute; left: 50%; top: 42%; width: 2px; height: 30%; border-radius: 2px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--text-primary, #fff) 55%, transparent));
-    transform-origin: 50% 0; transform: rotate(calc(var(--i) * 40deg - 160deg)) translateY(40%); opacity: 0; }
+/* 2026-11-28: the holder (b) carries each line's turn; the line (i) only moves and fades inside it, with no var() in its
+   keyframes, so the compositor draws it. A turn read from --i inside the keyframes kept the page repainting every frame. */
+.sf-run-speed b { position: absolute; left: 50%; top: 42%; width: 2px; height: 30%; transform-origin: 50% 0; transform: rotate(calc(var(--i) * 40deg - 160deg)); }
+.sf-run-speed i { position: absolute; inset: 0; border-radius: 2px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--text-primary, #fff) 55%, transparent));
+    transform-origin: 50% 0; transform: translateY(40%); opacity: 0; }
 html.ov-motion .sf-run-speed i { animation: sf-speed 1.1s linear infinite; animation-delay: calc(var(--i) * -.12s); }
-@keyframes sf-speed { 0% { opacity: 0; transform: rotate(calc(var(--i) * 40deg - 160deg)) translateY(10%) scaleY(.4); } 30% { opacity: .9; } 100% { opacity: 0; transform: rotate(calc(var(--i) * 40deg - 160deg)) translateY(120%) scaleY(1.3); } }
+@keyframes sf-speed { 0% { opacity: 0; transform: translateY(10%) scaleY(.4); } 30% { opacity: .9; } 100% { opacity: 0; transform: translateY(120%) scaleY(1.3); } }
 .sf-run-hud { position: absolute; left: 50%; bottom: 10%; translate: -50% 0; display: grid; justify-items: center; gap: 2px; padding: 8px 16px; border-radius: 14px; background: rgba(0, 0, 0, .55); color: #fff; }
 .sf-run-hud b { font: 800 1.6rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .sf-run-hud small { font-size: .75rem; font-weight: 700; opacity: .8; font-variant-numeric: tabular-nums; }
@@ -77,8 +80,13 @@ html[data-ov-motion=off] .sf-tile a:hover{transform: none}
 .sf-demo-steps li::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--text-muted, #7386a3); }
 .sf-demo-steps li.is-done::before { background: var(--success, #22c55e); border-color: var(--success, #22c55e); }
 .sf-demo-steps li.is-now { color: var(--text-primary, #e6edf7); font-weight: 650; }
-.sf-demo-steps li.is-now::before { border-color: var(--room-accent); animation: sf-pulse 1.4s ease-out infinite; }   /* the step on now pulses out, never spins */
-@keyframes sf-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--room-accent) 50%, transparent); } to { box-shadow: 0 0 0 7px transparent; } }
+.sf-demo-steps li.is-now::before { border-color: var(--room-accent); }
+/* The step on now pulses out, never spins. 2026-11-28: as a ring of its own that only grows and fades (the compositor draws
+   it); a box-shadow that changed every frame repainted the whole page while it sat still. */
+.sf-demo-steps li { position: relative; }
+.sf-demo-steps li.is-now::after { content: ""; position: absolute; left: 0; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; pointer-events: none;
+    background: color-mix(in srgb, var(--room-accent) 50%, transparent); animation: sf-ring 1.4s ease-out infinite; }
+@keyframes sf-ring { from { transform: scale(1); opacity: 1; } to { transform: scale(2); opacity: 0; } }
 .sf-demo-tv { display: grid; gap: 8px; padding: 10px; border-radius: 18px; background: var(--bg-card, #0f1729); border: 1px solid var(--border, #1f2d47); }
 .sf-demo-screen { position: relative; display: flex; align-items: flex-end; gap: 8px; aspect-ratio: 16 / 6; max-height: 210px; padding: 12px; border-radius: 12px; color: #fff; font-weight: 700; font-size: .85rem;
     background: radial-gradient(120% 120% at 70% 30%, color-mix(in srgb, var(--room-accent) 45%, transparent), transparent 60%), linear-gradient(160deg, #1e293b, #0b1020); }
@@ -163,8 +171,9 @@ html[data-ov-motion=off] .sf-tile a:hover{transform: none}
 .sf-party-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: .92rem; color: var(--text-secondary, #96a7c2); }
 .sf-party-who b { color: var(--text-primary, #e6edf7); font-variant-numeric: tabular-nums; }
 .sf-party-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--live-red, #e11d48); box-shadow: 0 0 0 4px color-mix(in srgb, var(--live-red, #e11d48) 20%, transparent); }
-html.ov-motion .sf-party-dot { animation: sf-party-pulse 2.4s ease-in-out infinite; }
-@keyframes sf-party-pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--live-red, #e11d48) 5%, transparent); } }
+.sf-party-dot { position: relative; }
+.sf-party-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; opacity: 0; pointer-events: none; }
+html.ov-motion .sf-party-dot::after { animation: sf-ring 2.4s ease-in-out infinite; }
 .sf-party-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sf-party-actions form { margin: 0; }
 .sf-party-chat { margin: 0; }
@@ -208,8 +217,8 @@ html.ov-motion .sf-party-dot { animation: sf-party-pulse 2.4s ease-in-out infini
 .sf-party-who b, .sf-party-host-name { font-weight: 800; }
 .sf-party-members, .sf-party-at, .sf-party-position, .sf-party-channel { color: var(--text-secondary, #96a7c2); font-size: .84rem; font-variant-numeric: tabular-nums; }
 .sf-party-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--success, #22c55e); box-shadow: 0 0 0 0 color-mix(in srgb, var(--success, #22c55e) 60%, transparent); }
-html.ov-motion .sf-party-playing .sf-party-dot { animation: sf-pulse 1.6s ease-out infinite; }
-@keyframes sf-pulse { to { box-shadow: 0 0 0 10px transparent; } }
+html.ov-motion .sf-party-playing .sf-party-dot::after { animation: sf-ring-wide 1.6s ease-out infinite; }
+@keyframes sf-ring-wide { from { transform: scale(1); opacity: .6; } to { transform: scale(3.2); opacity: 0; } }
 .sf-party-is-host { padding: 1px 8px; border-radius: 999px; font-size: .75rem; font-weight: 800; color: var(--room-on); background: var(--room-fill); }
 .sf-party-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sf-party-actions form { margin: 0; }
