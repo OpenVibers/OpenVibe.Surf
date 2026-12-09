@@ -63,6 +63,15 @@ function createPageRoutes(ctx) {
     r.get('/ride/:map', async (req, res) => {
         const id = String(req.params.map || '').slice(0, 64);
         const out = await safe(() => ride.map(id));
+        // Games answers 404 for a map it does not have and for no Surf API at all; the catalogue tells them apart. A map
+        // missing from a ready catalogue is not here: 404 with the maps to pick from (Codex's error-page walk of 12-09:
+        // /ride/<anything> answered 200 with an empty map and a dead embed).
+        if (out && out.games === 'not_ready') {
+            const list = await safe(() => ride.maps());
+            if (list && list.games === 'ready' && !list.maps.some((m) => m && m.id === id)) {
+                return page(res, 404, views.notFound({ map: true }), req.viewer);
+            }
+        }
         return page(res, 200, views.map({
             id,
             map: out ? out.map : { id, embed_url: ride.embedUrl(id) },

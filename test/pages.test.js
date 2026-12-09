@@ -125,6 +125,18 @@ const { assetVersion } = require('../server/assets');
         assert.match(r.text, /src="https:\/\/openvibe\.games\/surf\/embed\?map=surf_lagoon&amp;embed=1"/);
     });
 
+    await check('/ride/:map answers 404 for a map the ready catalogue does not have, with the way to the maps', async () => {
+        // Codex's error-page walk of 12-09: /ride/<anything> answered 200 with an empty map and a dead embed.
+        t.ctx.ride.clear();
+        const r = await t.get('/ride/ov-missing-1209');
+        t.ctx.ride.clear();
+        assert.strictEqual(r.status, 404, r.text);
+        assert.match(r.text, /id="sf-not-found"/);
+        assert.match(r.text, /<h1>Map not found<\/h1>/);
+        assert.match(r.text, /<a href="\/ride">the maps<\/a>/);
+        assert.ok(!/id="sf-embed"/.test(r.text), 'no embed for a map that is not there');
+    });
+
     await check('/watch is the feed as a list with thumbnails, play links and HLS hooks', async () => {
         t.ctx.feed.clear();
         const r = await t.get('/watch');
