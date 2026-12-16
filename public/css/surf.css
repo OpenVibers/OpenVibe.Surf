@@ -384,3 +384,8 @@ html.ov-motion .sf-party-playing .sf-party-dot::after { animation: sf-ring-wide 
 .sf-task-count { color: var(--text-muted, #7386a3); font-weight: 600; }
 .sf-task-steps ol { margin-top: 8px; }
 .sf-task-rule { margin: 0; text-align: center; }
+
+/* The ride's help says the controls this device has (12-16, UI note #1329: a phone showed the touch zones and read only
+   WASD, the mouse and R/G): the keys on a keyboard and mouse, the hold zones on a touch screen. */
+.sf-help-touch { display: none; }
+@media (pointer: coarse) { .sf-help-keys { display: none; } .sf-help-touch { display: inline; } }

@@ -100,6 +100,9 @@ const { assetVersion } = require('../server/assets');
 
     await check('/ride/:map shows the name, tier, stages, records and the embed', async () => {
         const r = await t.get('/ride/surf_lagoon');
+        // The help says the controls this device has: the keys, and on a touch screen the hold zones (UI note #1329).
+        assert.ok(r.text.includes('<span class="sf-help-keys">Click the game to start: <kbd>W</kbd>'), 'the keys');
+        assert.ok(r.text.includes('<span class="sf-help-touch">Tap the game to start: hold <b>◀ left</b> or <b>right ▶</b>'), 'and the touch zones');
         assert.strictEqual(r.status, 200, r.text);
         assert.match(r.text, /Surf Lagoon/);
         assert.match(r.text, /Beginner/);

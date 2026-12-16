@@ -144,7 +144,7 @@ function gameFrame(m, name) {
     if (!m || !m.embed_url) return '';
     return `<div class="sf-game" id="sf-embed" data-sf-embed data-sf-map-id="${esc(m.id || '')}">
 <iframe src="${esc(m.embed_url)}" title="${esc(`${name}: play in OpenVibe.Games`)}" loading="lazy" allow="fullscreen; gamepad; pointer-lock" referrerpolicy="strict-origin-when-cross-origin"></iframe>
-</div><p class="sf-fine sf-game-help">Click the game to start: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and the mouse to strafe, <kbd>R</kbd> to restart, <kbd>G</kbd> for your ghost. <a href="${esc(m.embed_url.replace(/[?&]embed=1/, ''))}">Open it full screen</a></p>`;
+</div><p class="sf-fine sf-game-help"><span class="sf-help-keys">Click the game to start: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and the mouse to strafe, <kbd>R</kbd> to restart, <kbd>G</kbd> for your ghost.</span><span class="sf-help-touch">Tap the game to start: hold <b>◀ left</b> or <b>right ▶</b> to strafe into the ramp, drag anywhere else to look, and <b>Restart</b> to go again.</span> <a href="${esc(m.embed_url.replace(/[?&]embed=1/, ''))}">Open it full screen</a></p>`;
 }
 
 const gamesNote = (games) => (games === 'not_ready' ? 'OpenVibe.Games is building the surf maps right now. They appear here the moment they are ready.'
