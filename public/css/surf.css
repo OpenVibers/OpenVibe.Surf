@@ -113,6 +113,9 @@ html[data-ov-motion=off] .sf-tile a:hover{transform: none}
 .sf-play { margin-top: 28px; }
 .sf-game { position: relative; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; background: #000; border: 1px solid var(--border, #1f2d47); }
 .sf-game iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* A portrait phone plays in a taller frame (12-16: at 390 px the 16:9 frame was 201 px tall and the game's own hold
+   left / hold right pads filled most of it). */
+@media (max-width: 600px) and (orientation: portrait) { .sf-game { aspect-ratio: 3 / 4; max-height: 70svh; } }
 .sf-game-help { margin-top: 8px; }
 .sf-map-grid { display: grid; gap: 16px; margin-top: 20px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 980px) { .sf-map-grid { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; } }
