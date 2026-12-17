@@ -395,3 +395,6 @@ html.ov-motion .sf-party-playing .sf-party-dot::after { animation: sf-ring-wide 
 
 /* Task 71 (12-16): the Ride map cards had no visible keyboard focus, unlike Records below them (#982, #1850). */
 .sf-map-link:focus-visible { outline: 2px solid var(--room-accent, var(--accent, #3b82f6)); outline-offset: 2px; }
+
+/* Task 143: the game iframe shows a visible ring when keyboard focus enters it */
+.sf-game:focus-within { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; }
