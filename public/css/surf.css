@@ -392,3 +392,6 @@ html.ov-motion .sf-party-playing .sf-party-dot::after { animation: sf-ring-wide 
    WASD, the mouse and R/G): the keys on a keyboard and mouse, the hold zones on a touch screen. */
 .sf-help-touch { display: none; }
 @media (pointer: coarse) { .sf-help-keys { display: none; } .sf-help-touch { display: inline; } }
+
+/* Task 71 (12-16): the Ride map cards had no visible keyboard focus, unlike Records below them (#982, #1850). */
+.sf-map-link:focus-visible { outline: 2px solid var(--room-accent, var(--accent, #3b82f6)); outline-offset: 2px; }
