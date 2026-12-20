@@ -12,7 +12,9 @@ const seo = require('openvibe-shared/seo');
 const { asyncRouter } = require('./router');
 
 const SITE_NAME = 'OpenVibe.Surf';
-const DESCRIPTION = 'Ride maps, surf the web, surf what\'s on. OpenVibe.Surf is the Surf room of the OpenVibe network: ride CS-style surf maps in the browser (OpenVibe.Games), lean back and surf live streams, clips and AI moments (OpenVibe.Live), and let an agent browse the web for you on a private desk (OpenVibe.Actor).';
+// The one home summary: the llms summary, the layout default and the home
+// JSON-LD (identical literal there, pinned by test) all serve this text.
+const DESCRIPTION = "Ride maps, surf the web, surf what's on. Ride CS-style surf maps in the browser, surf what is live on OpenVibe.Live, and let an agent browse the web for you.";
 const DISALLOW = ['/auth/', '/api/', '/web/go'];
 
 function dayOf(ts) {
