@@ -60,7 +60,7 @@ const { boot, check, done } = require('./helpers/boot');
         assert.match(r.text, /## Command line/);
         assert.ok(r.text.includes(`curl -fsS "https://openvibe.surf/api/v1/watch/feed?topic=live" | jq '.items | map({kind, title}) | .[0:5]'`));
         assert.ok(r.text.includes(`curl -fsS "https://openvibe.surf/api/v1/ride/maps" | jq '.maps | map({id, name}) | .[0:5]'`));
-        assert.ok(r.text.includes(`curl -fsS -H "Accept: text/markdown" "https://openvibe.surf/developers" | head -20`));
+        assert.ok(r.text.includes(`curl -fsS "https://openvibe.surf/developers.md" | head -20`));
         assert.ok(r.text.indexOf('## Command line') < r.text.indexOf('## Optional'), 'command line comes before Optional');
         // Execute all three full recipe commands from llms.txt against this booted server.
         const block = /## Command line[\s\S]*?```sh\n([\s\S]*?)```/.exec(r.text);
@@ -76,9 +76,15 @@ const { boot, check, done } = require('./helpers/boot');
         const rideMaps = JSON.parse(rideOut);
         assert.ok(Array.isArray(rideMaps) && rideMaps.length >= 1 && rideMaps.length <= 5, 'ride recipe returns up to five mapped maps');
         assert.ok(rideMaps.every((m) => m && typeof m.id === 'string' && typeof m.name === 'string'), 'ride recipe maps id and name');
+        // A normal HTML visit comes first: the Markdown recipe uses the verified /developers.md twin, so a cached
+        // HTML page (which varies only by Cookie) cannot be served to the Markdown command.
+        const warmHtml = await t.get('/developers', { headers: { Accept: 'text/html' } });
+        assert.strictEqual(warmHtml.status, 200);
+        assert.match(warmHtml.headers.get('content-type') || '', /^text\/html/);
         const mdOut = await run(commands[2]);
         assert.ok(mdOut.replace(/\n$/, '').split('\n').length <= 20, 'Markdown recipe pipes through head');
-        assert.match(mdOut, /^---\n[\s\S]*title:/, 'Markdown recipe returns the Markdown twin, not HTML');
+        assert.match(mdOut, /^---\n[\s\S]*title:/, 'Markdown recipe returns the Markdown twin after the HTML visit, not HTML');
+        assert.ok(!/<\/?(?:html|head|body)\b/i.test(mdOut), 'Markdown recipe output is not HTML');
         const own = [...r.text.matchAll(/\]\((https:\/\/openvibe\.surf[^)\s]*)\)( \(HTML\))?/g)];
         assert.ok(own.length > 8, String(own.length));
         for (const [, url, html] of own) {
