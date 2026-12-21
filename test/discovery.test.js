@@ -36,7 +36,7 @@ const { boot, check, done } = require('./helpers/boot');
         assert.match(r.text, /## About\n\n### /);
     });
 
-    await check('llms.txt describes the room, its three surfs and the machine-readable routes', async () => {
+    await check('llms.txt describes the room, its three surfs, machine-readable routes and command line', async () => {
         const r = await t.get('/llms.txt');
         assert.strictEqual(r.status, 200);
         assert.match(r.text, /# OpenVibe\.Surf/);
@@ -54,6 +54,10 @@ const { boot, check, done } = require('./helpers/boot');
         assert.match(r.text, /\n## Optional\n/);
         assert.match(r.text, /\n## Optional\n\n[\s\S]*\[Sitemap\]\(https:\/\/openvibe\.surf\/sitemap\.xml\)/);
         assert.strictEqual(r.text.lastIndexOf('\n## '), r.text.indexOf('\n## Optional'), 'Optional is the last section');
+        assert.match(r.text, /## Command line/);
+        assert.ok(r.text.includes(`curl -fsS "https://openvibe.surf/api/v1/watch/feed?topic=live" | jq '.items | map({kind, title}) | .[0:5]'`));
+        assert.ok(r.text.includes(`curl -fsS "https://openvibe.surf/api/v1/ride/maps" | jq '.maps | map({id, name}) | .[0:5]'`));
+        assert.ok(r.text.indexOf('## Command line') < r.text.indexOf('## Optional'), 'command line comes before Optional');
         const own = [...r.text.matchAll(/\]\((https:\/\/openvibe\.surf[^)\s]*)\)( \(HTML\))?/g)];
         assert.ok(own.length > 8, String(own.length));
         for (const [, url, html] of own) {
