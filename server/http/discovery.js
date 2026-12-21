@@ -92,8 +92,20 @@ function createDiscoveryRoutes(ctx) {
                 { title: 'OpenVibe.Actor', url: 'https://openvibe.actor', note: 'who browses the web for Web' },
             ],
         });
+    const commandLine = () => `## Command line
+
+Public Surf JSON and Markdown with curl and jq:
+
+\`\`\`sh
+curl -fsS "${abs('/api/v1/watch/feed?topic=live')}" | jq '.items | map({kind, title}) | .[0:5]'
+curl -fsS "${abs('/api/v1/ride/maps')}" | jq '.maps | map({id, name}) | .[0:5]'
+curl -fsS -H "Accept: text/markdown" "${abs('/developers')}" | head -20
+\`\`\`
+`;
     r.get('/llms.txt', async (_req, res) => {
-        res.type('text/plain').set('Cache-Control', TEXT).send(seo.llmsTxt(llmsSite()));
+        const llms = seo.llmsTxt(llmsSite());
+        const body = llms.includes('\n## Optional\n') ? llms.replace('\n## Optional\n', `\n${commandLine()}\n## Optional\n`) : `${llms}\n${commandLine()}`;
+        res.type('text/plain').set('Cache-Control', TEXT).send(body);
     });
     // The same, in full (SEO-33): what the site is, then every page llms.txt lists with what it holds.
     r.get('/llms-full.txt', (_req, res) => {
