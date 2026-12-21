@@ -99,7 +99,7 @@ Public Surf JSON and Markdown with curl and jq:
 \`\`\`sh
 curl -fsS "${abs('/api/v1/watch/feed?topic=live')}" | jq '.items | map({kind, title}) | .[0:5]'
 curl -fsS "${abs('/api/v1/ride/maps')}" | jq '.maps | map({id, name}) | .[0:5]'
-curl -fsS -H "Accept: text/markdown" "${abs('/developers')}" | head -20
+curl -fsS "${abs('/developers.md')}" | head -20
 \`\`\`
 `;
     r.get('/llms.txt', async (_req, res) => {
