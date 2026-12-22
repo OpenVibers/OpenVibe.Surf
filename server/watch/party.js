@@ -87,6 +87,16 @@ function validChatUrl(value) {
     } catch { return null; }
 }
 
+/**
+ * Close one SSE stream with a last `ended` event, so a browser stops reconnecting and says why:
+ * `ended` (the party is gone: a restart or its 30 quiet minutes), `left` (this person left; their tabs are cut off
+ * too, so a share they gave up is never resumed) or `signin` (the session is gone).
+ */
+function endStream(stream, reason) {
+    try { stream.write(`event: ended\ndata: ${JSON.stringify({ reason })}\n\n`); } catch { /* already gone */ }
+    try { stream.end(); } catch { /* already gone */ }
+}
+
 function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxParties = MAX_PARTIES, maxMembers = MAX_MEMBERS } = {}) {
     const parties = new Map();
     const limitParties = Math.min(MAX_PARTIES, Math.max(1, maxParties));
@@ -98,7 +108,7 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
         for (const [id, p] of parties) {
             if (p.members.size !== 0 || p.emptySince == null || t - p.emptySince < ttlMs) continue;
             // A member who left without closing their browser tab may still hold a stream: end it with the party.
-            for (const stream of p.connections.keys()) { try { stream.end(); } catch { /* already gone */ } }
+            for (const stream of p.connections.keys()) endStream(stream, 'ended');
             p.connections.clear();
             parties.delete(id);
         }
@@ -174,6 +184,14 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
             hostChanged = true;
         }
         if (party.members.size === 0 && party.emptySince == null) party.emptySince = now();
+        // Leaving revokes every stream this person still has open (another tab, another device).
+        if (left) {
+            for (const [stream, key] of party.connections) {
+                if (key !== who.key) continue;
+                party.connections.delete(stream);
+                endStream(stream, 'left');
+            }
+        }
         return { left: Boolean(left), hostChanged, members: party.members.size };
     }
 
@@ -232,6 +250,6 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
 }
 
 module.exports = {
-    createParties, PartyError, validChatUrl, channelKeyOf, commandOf,
+    createParties, PartyError, validChatUrl, endStream, channelKeyOf, commandOf,
     DEFAULT_TTL_MS, MAX_PARTIES, MAX_MEMBERS, ID_RE,
 };

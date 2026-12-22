@@ -2,6 +2,14 @@
 
 What changed in OpenVibe.Surf, newest first. Each site also publishes its patch notes at /updates.
 
+## Unreleased — watch parties through reconnects
+
+- **A reconnect keeps the party; an ended party says so** (plan 224): a reconnecting stream gets the host, members,
+  chat link and position back. A browser whose party is gone (a restart or 30 quiet minutes), who left or who is
+  signed out gets one `ended` event and the party bar says why, with the next step, instead of "Reconnecting…"
+  forever. Leaving ends that person's other open streams, so a tab they left behind no longer follows the party.
+  While Surf does not answer, the page retries, slower each time, then asks for a reload.
+
 ## Unreleased — one Computer
 
 - **The task card shows the Computer** (plan 2026-11-07: "Surf, Computer and Actor are one experience"): the card

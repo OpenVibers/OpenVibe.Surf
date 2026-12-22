@@ -53,7 +53,9 @@ cross-site request could spend the visitor's allowance); `/web/go` also checks `
 after sign-in is this site's own path only and control characters/backslashes are refused.
 
 Watch-together: only the host may command, from this site's own Origin; a member's or another site's
-command is 403. Party ids are unguessable; at most 200 parties and 50 members each.
+command is 403. Party ids are unguessable; at most 200 parties and 50 members each. A reconnecting stream
+gets `state` again; a browser whose party is gone, who left or who is signed out gets one `ended` event instead.
+Leaving ends that person's other open streams: never let a member who left keep receiving the party.
 
 ## Deploy
 

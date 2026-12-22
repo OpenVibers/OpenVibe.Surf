@@ -63,7 +63,7 @@
             playing: party.getAttribute('data-sf-party-playing') !== '0',
             at: Number(party.getAttribute('data-sf-party-at')) || Date.now(),
         } : null;
-        var applying = false, partEvent = null, programmatic = 0;
+        var applying = false, partEvent = null, programmatic = 0, partyOver = false, partyTries = 0, partyRetry = null;
 
         function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
         function say(msg, bad) {
@@ -113,7 +113,7 @@
 
         // Host: tell the party what changed (channel, play/pause, seek). Members never write.
         function postCommand(extra) {
-            if (!party || !partyId || !isHost || !chs[cur]) return;
+            if (!party || !partyId || !isHost || partyOver || !chs[cur]) return;
             var v = currentVideo();
             var cmd = {
                 channel_key: chs[cur].dataset.sfKey || '',
@@ -174,10 +174,33 @@
             }
         }
 
+        // The party is over for this page: say why once, with the one next step, and stop syncing.
+        function endParty(reason) {
+            partyOver = true;
+            clearTimeout(partyRetry);
+            if (partEvent) partEvent.close();
+            party.setAttribute('data-sf-party-ended', reason);
+            if (!partyStatus) return;
+            var words = {
+                left: ['You left this party. ', partyPath, 'Rejoin'],
+                signin: ['You are signed out. ', '/auth/login?next=' + encodeURIComponent(partyPath), 'Sign in'],
+            }[reason] || ['This party has ended: a restart or 30 quiet minutes ends a party. ', '/watch', 'Start a new one'];
+            say(words[0], true);
+            var a = el('a');
+            a.href = words[1];
+            a.textContent = words[2];
+            partyStatus.appendChild(a);
+        }
+
         function connectParty() {
-            if (!partyId || typeof EventSource === 'undefined') return;
+            if (!partyId || partyOver || typeof EventSource === 'undefined') return;
             partEvent = new EventSource(partyPath + '/events');
+            partEvent.addEventListener('ended', function (e) {
+                var d = null; try { d = JSON.parse(e.data); } catch (err) { d = {}; }
+                endParty(d && d.reason);
+            });
             partEvent.addEventListener('open', function () {
+                partyTries = 0;
                 say(isHost ? 'You are the host: everyone follows your channel, play and seek.' : 'Following the host.');
             });
             partEvent.addEventListener('state', function (e) {
@@ -207,14 +230,20 @@
                 if (d.chat_url) syncChat(d.chat_url);
             });
             partEvent.addEventListener('error', function () {
+                if (partyOver) return;
                 say('Reconnecting to the party…', true);
+                // A gateway error (Surf restarting) closes an EventSource for good: try again, slower each time.
+                if (partEvent.readyState !== 2) return;
+                partyTries += 1;
+                if (partyTries > 8) { say('The party is not answering. Reload the page to try again.', true); return; }
+                partyRetry = setTimeout(connectParty, Math.min(30000, 2000 * partyTries));
             });
         }
 
         // Members correct drift above 2 s, and follow the host's play/pause.
         function drift() {
             if (!document.body.contains(root)) { clearInterval(drift.timer); if (partEvent) partEvent.close(); return; }
-            if (!party || isHost || applying || !partyState || !partyState.channel_key) return;
+            if (!party || isHost || partyOver || applying || !partyState || !partyState.channel_key) return;
             if (!chs[cur] || chs[cur].dataset.sfKey !== partyState.channel_key) return;
             var v = currentVideo();
             if (!v || v.readyState < 1 || !Number.isFinite(v.currentTime)) return;
