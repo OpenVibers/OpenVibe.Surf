@@ -57,19 +57,35 @@
         var partyPath = (party && party.getAttribute('data-sf-party-url')) || (partyId ? '/watch/p/' + encodeURIComponent(partyId) : '');
         var isHost = Boolean(party) && party.getAttribute('data-sf-party-is-host') === '1';
         var partyStatus = party && party.querySelector('[data-sf-party-status]');
+        var chatForm = party && party.querySelector('[data-sf-party-chat-form]');
+        var prev = root.querySelector('[data-sf-prev]'), next = root.querySelector('[data-sf-next]');
         var partyState = party ? {
             channel_key: party.getAttribute('data-sf-party-channel') || '',
             position_s: Number(party.getAttribute('data-sf-party-position')) || 0,
             playing: party.getAttribute('data-sf-party-playing') !== '0',
             at: Number(party.getAttribute('data-sf-party-at')) || Date.now(),
         } : null;
-        var applying = false, partEvent = null, programmatic = 0;
+        var applying = false, partEvent = null, programmatic = 0, partyOver = false, partyTries = 0, partyRetry = null;
+        // detached: the TV left the document (a Boost navigation); syncGen: bumped by every newer sync, so a seek that
+        // waited for a video's metadata never lands after a newer command, another channel or the end of the party.
+        var detached = false, syncGen = 0, PARTY_TRIES = 8;
 
         function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
+        function link(href, text) { var a = el('a'); a.href = href; a.textContent = text; return a; }
+        // Once the party is over for this page, its status line keeps the one next step: nothing else writes it.
         function say(msg, bad) {
-            if (!partyStatus) return;
+            if (!partyStatus || partyOver) return;
             partyStatus.textContent = msg || '';
             partyStatus.classList.toggle('is-bad', Boolean(bad));
+        }
+        // A member follows the host; the host, a page without a party and a page whose party ended pick for themselves.
+        function following() { return Boolean(party) && !isHost && !partyOver; }
+        function keyIndex(key) {
+            for (var n = 0; n < chs.length; n++) if (chs[n].dataset.sfKey === key) return n;
+            return -1;
+        }
+        function lockControls(on) {
+            [prev, next].forEach(function (b) { if (b) { b.disabled = on; b.title = on ? 'The host picks the channel' : ''; } });
         }
         function currentVideo() { return screen.querySelector('video'); }
         function expectedOf(state) {
@@ -81,8 +97,10 @@
         }
         function applyVideo(v, state) {
             if (!v || !state) return;
-            var target = expectedOf(state);
+            var gen = ++syncGen;
             var seek = function () {
+                if (gen !== syncGen || partyOver || currentVideo() !== v) return;
+                var target = expectedOf(state);
                 try { if (Math.abs(v.currentTime - target) > 2) v.currentTime = target; } catch (e) { /* the playlist may not seek that far */ }
             };
             if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, { once: true });
@@ -90,30 +108,33 @@
             else v.pause();
         }
         function startVideo(v, d, node) {
+            // The party's position belongs to the party's channel only: another clip never takes it, and a member does
+            // not start a clip the host is not on.
+            var ready = function (autoplay) {
+                if (partyState && !partyOver && (!partyState.channel_key || partyState.channel_key === d.sfKey)) {
+                    applying = true; applyVideo(v, partyState); applying = false;
+                } else if (autoplay && !following()) v.play().catch(function () {});
+            };
             if (v.canPlayType('application/vnd.apple.mpegurl')) {
                 v.src = d.sfSrc;
-                if (partyState) { applying = true; applyVideo(v, partyState); applying = false; }
-                else v.play().catch(function () {});
+                ready(true);
             } else {
                 loadHls().then(function (Hls) {
                     if (!Hls || !Hls.isSupported()) {
                         v.src = d.sfSrc;
-                        if (partyState) { applying = true; applyVideo(v, partyState); applying = false; }
+                        ready(false);
                         return;
                     }
                     if (chs[cur] !== node) return;
                     hls = new Hls({ maxBufferLength: 20 }); hls.loadSource(d.sfSrc); hls.attachMedia(v);
-                    hls.on(Hls.Events.MANIFEST_PARSED, function () {
-                        if (partyState) { applying = true; applyVideo(v, partyState); applying = false; }
-                        else v.play().catch(function () {});
-                    });
+                    hls.on(Hls.Events.MANIFEST_PARSED, function () { ready(true); });
                 });
             }
         }
 
         // Host: tell the party what changed (channel, play/pause, seek). Members never write.
         function postCommand(extra) {
-            if (!party || !partyId || !isHost || !chs[cur]) return;
+            if (!party || !partyId || !isHost || partyOver || !chs[cur]) return;
             var v = currentVideo();
             var cmd = {
                 channel_key: chs[cur].dataset.sfKey || '',
@@ -136,14 +157,14 @@
         }
 
         function syncMembers(data) {
-            if (!party || !data) return;
+            if (!party || !data || partyOver) return;
             var count = party.querySelector('[data-sf-party-members]');
             var host = party.querySelector('[data-sf-party-host-name]');
             if (count && data.members != null) count.textContent = data.members;
             if (host && data.host) host.textContent = data.host;
         }
         function syncChat(url) {
-            if (!party || !url) return;
+            if (!party || !url || partyOver) return;
             var line = party.querySelector('[data-sf-party-chat]');
             if (!line) { line = el('p', 'sf-party-chat'); line.setAttribute('data-sf-party-chat', ''); party.appendChild(line); }
             line.hidden = false;
@@ -153,18 +174,44 @@
             var input = party.querySelector('[data-sf-party-chat-form] input');
             if (input) input.value = url;
         }
+        // Surf decides who hosts: every `state` (each connect, so also a reconnect) and `members` event says so, and a
+        // page that was promoted or demoted while it was away takes that role, its controls and its chat form.
+        function setRole(host) {
+            if (!party || partyOver || typeof host !== 'boolean' || host === isHost) return;
+            isHost = host;
+            party.setAttribute('data-sf-party-is-host', isHost ? '1' : '0');
+            lockControls(!isHost);
+            if (chatForm) chatForm.hidden = !isHost;
+            if (isHost) party.removeAttribute('data-sf-party-unavailable');
+            say(isHost ? 'You are now the host: everyone follows your channel, play and seek.' : 'Following the host.');
+        }
+
+        // The host's channel is not in this page's guide (it left the feed, or this page is older than it): say so and
+        // stop the clip on screen rather than play another one at the host's position.
+        function unavailable() {
+            party.setAttribute('data-sf-party-unavailable', partyState.channel_key);
+            syncGen += 1;
+            var v = currentVideo();
+            if (v && !v.paused) { programmatic = Date.now(); v.pause(); }
+            say('The host is watching something that is not in your guide yet. ', true);
+            if (partyStatus && !partyOver) partyStatus.appendChild(link(partyPath, 'Catch up'));
+        }
 
         function applyCommand(cmd) {
-            if (!party || !cmd || !cmd.channel_key) return;
+            if (!party || partyOver || !cmd || !cmd.channel_key) return;
             partyState = {
                 channel_key: String(cmd.channel_key),
                 position_s: Number(cmd.position_s) || 0,
                 playing: cmd.playing !== false,
                 at: Number(cmd.at) || Date.now(),
             };
-            var at = -1;
-            chs.forEach(function (c, n) { if (c.dataset.sfKey === partyState.channel_key) at = n; });
-            if (at >= 0 && at !== cur) {
+            var at = keyIndex(partyState.channel_key);
+            if (at < 0) { unavailable(); return; }
+            if (party.hasAttribute('data-sf-party-unavailable')) {
+                party.removeAttribute('data-sf-party-unavailable');
+                say('Following the host.');
+            }
+            if (at !== cur) {
                 show(at, at > cur ? 1 : -1, { fromSync: true });
             } else {
                 var v = currentVideo();
@@ -174,47 +221,95 @@
             }
         }
 
+        // Stop listening: the stream and any queued retry.
+        function stopTransport() {
+            clearTimeout(partyRetry);
+            partyRetry = null;
+            if (partEvent) { partEvent.close(); partEvent = null; }
+        }
+        // The TV left the document: nothing of the party may run on for it.
+        function gone() {
+            if (!detached && !document.body.contains(root)) { detached = true; clearInterval(drift.timer); stopTransport(); }
+            return detached;
+        }
+
+        // The party is over for this page: say why once, with the one next step. Syncing, host commands, the chat form
+        // and late answers all stop; the TV is this page's own again.
+        var ENDED = {
+            left: ['You left this party. ', partyPath, 'Rejoin'],
+            signin: ['You are signed out. ', '/auth/login?next=' + encodeURIComponent(partyPath), 'Sign in'],
+            ended: ['This party has ended: a restart or 30 quiet minutes ends a party. ', '/watch', 'Start a new one'],
+        };
+        function endParty(reason) {
+            if (partyOver) return;
+            var why = Object.prototype.hasOwnProperty.call(ENDED, reason) ? reason : 'ended';
+            partyOver = true;
+            syncGen += 1;
+            partyState = null;
+            stopTransport();
+            party.setAttribute('data-sf-party-ended', why);
+            party.removeAttribute('data-sf-party-unavailable');
+            lockControls(false);
+            if (chatForm) chatForm.hidden = true;
+            if (!partyStatus) return;
+            partyStatus.textContent = ENDED[why][0];
+            partyStatus.classList.add('is-bad');
+            partyStatus.appendChild(link(ENDED[why][1], ENDED[why][2]));
+        }
+
         function connectParty() {
-            if (!partyId || typeof EventSource === 'undefined') return;
-            partEvent = new EventSource(partyPath + '/events');
-            partEvent.addEventListener('open', function () {
+            partyRetry = null;
+            if (!partyId || partyOver || gone() || typeof EventSource === 'undefined') return;
+            var src = partEvent = new EventSource(partyPath + '/events');
+            // A stream this page already let go of (closed, replaced, the party over, the TV gone) says nothing more.
+            var on = function (name, fn) {
+                src.addEventListener(name, function (e) {
+                    if (src !== partEvent || partyOver || gone()) return;
+                    fn(e);
+                });
+            };
+            var data = function (e) { try { return JSON.parse(e.data) || null; } catch (err) { return null; } };
+            on('ended', function (e) { var d = data(e); endParty(d && d.reason); });
+            on('open', function () {
+                partyTries = 0;
                 say(isHost ? 'You are the host: everyone follows your channel, play and seek.' : 'Following the host.');
             });
-            partEvent.addEventListener('state', function (e) {
-                var d = null; try { d = JSON.parse(e.data); } catch (err) { return; }
+            on('state', function (e) {
+                var d = data(e); if (!d) return;
+                setRole(d.is_host);
                 syncMembers(d);
                 if (d.chat_url) syncChat(d.chat_url);
                 if (!isHost) applyCommand(d);
             });
-            partEvent.addEventListener('command', function (e) {
+            on('command', function (e) {
                 if (isHost) return;   // the host is the source of truth for its own screen
-                var d = null; try { d = JSON.parse(e.data); } catch (err) { return; }
+                var d = data(e); if (!d) return;
                 applyCommand(d);
             });
-            partEvent.addEventListener('members', function (e) {
-                var d = null; try { d = JSON.parse(e.data); } catch (err) { return; }
+            on('members', function (e) {
+                var d = data(e); if (!d) return;
                 syncMembers(d);
-                if (typeof d.is_host === 'boolean' && d.is_host !== isHost) {
-                    isHost = d.is_host;
-                    party.setAttribute('data-sf-party-is-host', isHost ? '1' : '0');
-                    if (prev) { prev.disabled = !isHost; prev.title = isHost ? '' : 'The host picks the channel'; }
-                    if (next) { next.disabled = !isHost; next.title = isHost ? '' : 'The host picks the channel'; }
-                    say(isHost ? 'You are now the host: everyone follows your channel, play and seek.' : 'Following the host.');
-                }
+                setRole(d.is_host);
             });
-            partEvent.addEventListener('chat', function (e) {
-                var d = null; try { d = JSON.parse(e.data); } catch (err) { return; }
+            on('chat', function (e) {
+                var d = data(e); if (!d) return;
                 if (d.chat_url) syncChat(d.chat_url);
             });
-            partEvent.addEventListener('error', function () {
+            // Any error (a gateway answer while Surf restarts, a dropped or refused connection) ends this stream here; the
+            // page tries again itself, slower each time, and gives up after PARTY_TRIES, so recovery is always bounded.
+            on('error', function () {
+                stopTransport();
+                partyTries += 1;
+                if (partyTries > PARTY_TRIES) { say('The party is not answering. Reload the page to try again.', true); return; }
                 say('Reconnecting to the party…', true);
+                partyRetry = setTimeout(connectParty, Math.min(30000, 2000 * partyTries));
             });
         }
 
         // Members correct drift above 2 s, and follow the host's play/pause.
         function drift() {
-            if (!document.body.contains(root)) { clearInterval(drift.timer); if (partEvent) partEvent.close(); return; }
-            if (!party || isHost || applying || !partyState || !partyState.channel_key) return;
+            if (gone()) return;
+            if (!following() || applying || !partyState || !partyState.channel_key) return;
             if (!chs[cur] || chs[cur].dataset.sfKey !== partyState.channel_key) return;
             var v = currentVideo();
             if (!v || v.readyState < 1 || !Number.isFinite(v.currentTime)) return;
@@ -230,7 +325,7 @@
         function show(i, dir, opts) {
             if (!chs.length) return;
             opts = opts || {};
-            if (party && !isHost && !opts.fromSync) {
+            if (following() && !opts.fromSync) {
                 say('The host picks the channel and the position. You can leave any time.');
                 return;
             }
@@ -270,18 +365,14 @@
             if (party && isHost && !opts.fromSync) postCommand({ position_s: 0, playing: true, at: Date.now() });
         }
 
-        var prev = root.querySelector('[data-sf-prev]'), next = root.querySelector('[data-sf-next]');
-        if (party && !isHost) {
-            if (prev) { prev.disabled = true; prev.title = 'The host picks the channel'; }
-            if (next) { next.disabled = true; next.title = 'The host picks the channel'; }
-        }
+        if (following()) lockControls(true);
         if (prev) prev.addEventListener('click', function () { show(cur - 1, -1); });
         if (next) next.addEventListener('click', function () { show(cur + 1, 1); });
         chs.forEach(function (c, n) {
             c.querySelector('.sf-ch-link').addEventListener('click', function (e) {
                 if (e.metaKey || e.ctrlKey || e.shiftKey) return;
                 e.preventDefault();
-                if (party && !isHost) { say('The host picks the channel and the position.'); return; }
+                if (following()) { say('The host picks the channel and the position.'); return; }
                 show(n, n > cur ? 1 : -1);
                 screen.scrollIntoView && window.innerWidth < 980 && screen.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' });
             });
@@ -289,7 +380,7 @@
         document.addEventListener('keydown', function (e) {
             if (!document.body.contains(root)) return;
             var t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-            if (party && !isHost) return;
+            if (following()) return;
             if (e.key === 'ArrowDown') { e.preventDefault(); show(cur + 1, 1); } else if (e.key === 'ArrowUp') { e.preventDefault(); show(cur - 1, -1); }
         });
         // A vertical swipe on the screen changes channel (the video's own controls keep their taps).
@@ -299,24 +390,24 @@
             if (y0 == null) return;
             var t = e.changedTouches[0], dy = t.clientY - y0, dx = t.clientX - x0; y0 = null;
             if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.5) {
-                if (party && !isHost) { say('The host picks the channel and the position.'); return; }
+                if (following()) { say('The host picks the channel and the position.'); return; }
                 show(cur + (dy < 0 ? 1 : -1), dy < 0 ? 1 : -1);
             }
         }, { passive: true });
 
         // Party bar: the optional Chat room link, and the live member count.
         if (party) {
-            var chatForm = party.querySelector('[data-sf-party-chat-form]');
             if (chatForm) chatForm.addEventListener('submit', function (e) {
                 e.preventDefault();
                 var input = chatForm.querySelector('input');
-                if (!input) return;
+                if (!input || partyOver) return;
                 fetch(partyPath + '/chat', {
                     method: 'POST', credentials: 'same-origin',
                     headers: { 'content-type': 'application/json', accept: 'application/json' },
                     body: JSON.stringify({ chat_url: input.value }),
                 }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { r: r, b: b }; }); })
                     .then(function (x) {
+                        if (partyOver) return;
                         if (!x.r.ok) throw new Error((x.b && x.b.detail) || 'That is not a https://openvibe.chat/... link.');
                         syncChat(x.b.chat_url); say('Chat room linked.');
                     })
@@ -327,6 +418,7 @@
 
         var first = chs[cur];
         if (first && (first.dataset.sfPlayType === 'hls' || party)) show(cur, 1, { fromSync: true });
+        if (following() && partyState.channel_key && keyIndex(partyState.channel_key) < 0) unavailable();
     }
 
     // ── Web: start in the page ────────────────────────────────

@@ -84,6 +84,13 @@ pasted one, a link to an OpenVibe.Chat room (`https://openvibe.chat/...`, valida
 - **Sync:** `GET /watch/p/<id>/events` is Server-Sent Events (`text/event-stream`): `state` once, then `command`
   when the host changes channel, play/pause or seek, `members` on a join/leave, and `chat` when the room link
   changes. The browser applies commands, follows play/pause and seeks, and corrects a drift over 2 s.
+- **Reconnects:** a stream that reconnects gets `state` again (host, members, chat link, channel and position), so a
+  dropped connection loses nothing. A browser whose party is gone (a restart, or its 30 quiet minutes), who left, or
+  who is signed out gets one `ended` event (`{ reason: "ended" | "left" | "signin" }`) and the page says so with
+  the next step, instead of reconnecting forever; other clients keep the 404/403/401 problem. Leaving ends every
+  stream that person still has open, so another tab stops following the party. While Surf itself does not answer,
+  the page tries again, slower each time (8 tries), then asks for a reload. The page takes its role (host or member)
+  and the channel from every `state`; a channel its guide lacks is shown as unavailable, never played on another clip.
 - **Leaving and lifetime:** `POST /watch/p/<id>/leave` (the Leave button) removes that member; if the host leaves
   while others remain, the earliest remaining member becomes host. The last member out starts a 30-minute clock.
   The Map holds at most 200 open parties and 50 members each; an empty party is dropped on the next read 30

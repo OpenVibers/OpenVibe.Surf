@@ -385,7 +385,7 @@ function developers() {
 
 function notFound({ party = false, map = false } = {}) {
     const text = party
-        ? 'This watch party has ended, or its link is not one we made. Start a new one from <a href="/watch">Watch</a>.'
+        ? 'This watch party has ended, or its link is not one we made. A restart or 30 quiet minutes ends a party. Start a new one from <a href="/watch">Watch</a>.'
         : map
             ? 'There is no map by that name. Pick one from <a href="/ride">the maps</a>, or see <a href="/watch">what\'s on</a>.'
             : 'There is nothing at this address. Try <a href="/ride">a map</a>, <a href="/watch">what\'s on</a> or <a href="/web">asking Vibe</a>.';

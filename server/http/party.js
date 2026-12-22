@@ -5,7 +5,8 @@
  *
  *   POST /watch/party                  signed in, this site only → 303 /watch/p/<unguessable id> (JSON: 201)
  *   GET  /watch/p/:id                  signed in; joins once and renders the TV with the party bar
- *   GET  /watch/p/:id/events           SSE: `state` once, then `command` / `members` / `chat`; 15 s keepalive
+ *   GET  /watch/p/:id/events           SSE: `state` once, then `command` / `members` / `chat`; 15 s keepalive.
+ *                                      A browser whose party is gone or who left gets one `ended` event instead.
  *   POST /watch/p/:id/command          host only, this site only: { channel_key, position_s, playing, at }
  *   POST /watch/p/:id/leave            anyone in the party; the last one out starts the 30-minute TTL
  *   POST /watch/p/:id/chat             host only: a validated https://openvibe.chat/... room URL (no chat here)
@@ -17,7 +18,7 @@ const { http } = require('openvibe-contracts');
 const { asyncRouter } = require('./router');
 const { ownOrigin } = require('./api');
 const { send } = require('../render/layout');
-const { PartyError } = require('../watch/party');
+const { PartyError, endStream } = require('../watch/party');
 const views = require('../views');
 
 const jsonBody = express.json({ limit: '16kb' });
@@ -127,18 +128,19 @@ function createPartyRoutes(ctx) {
     r.get('/watch/p/:id/events', (req, res) => {
         noStore(res);
         const party = parties.get(req.params.id);
+        const member = party && signedIn(req) ? parties.memberOf(party, req.viewer) : null;
+        // An EventSource that gets an error status gives up without saying why; tell it once, then close.
+        const reason = !party ? 'ended' : !signedIn(req) ? 'signin' : !member ? 'left' : null;
+        if (reason && String(req.get('accept') || '').includes('text/event-stream')) {
+            openStream(res);
+            res.write('retry: 60000\n\n');
+            return endStream(res, reason);
+        }
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to join this party.');
-        const member = parties.memberOf(party, req.viewer);
         if (!member) return problem(req, res, 403, 'party.join', 'Open the party page before joining its stream.');
 
-        res.status(200).set({
-            'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-cache, no-store, no-transform',
-            'Connection': 'keep-alive',
-            'X-Accel-Buffering': 'no',
-        });
-        res.flushHeaders();
+        openStream(res);
         res.setTimeout && res.setTimeout(0);
         parties.attach(party, res, member.key);
 
@@ -161,6 +163,16 @@ function createPartyRoutes(ctx) {
         req.on('close', close);
         res.on('close', close);
     });
+
+    function openStream(res) {
+        res.status(200).set({
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, no-transform',
+            'Connection': 'keep-alive',
+            'X-Accel-Buffering': 'no',
+        });
+        res.flushHeaders();
+    }
 
     /** Send one SSE event to every stream of a party; a dead stream drops out. */
     function broadcast(party, event, data) {

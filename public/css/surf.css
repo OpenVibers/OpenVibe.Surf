@@ -203,6 +203,7 @@ html.ov-motion .sf-party-dot::after { animation: sf-ring 2.4s ease-in-out infini
 .sf-web-row .ovk-btn .ovk-i { width: 1.05em; height: 1.05em; }
 .sf-status { min-height: 1.4em; margin: 8px 0 0; font-size: .9rem; color: var(--text-secondary, #96a7c2); }
 .sf-status.is-bad { color: var(--danger-text, #f87171); }
+.sf-status a { display: inline-flex; align-items: center; min-height: 44px; color: var(--room-strong); font-weight: 800; }
 .sf-examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .sf-ex { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border, #1f2d47); background: transparent; color: var(--text-secondary, #96a7c2); font: inherit; font-size: .84rem; cursor: pointer; text-align: left; }
 .sf-ex:hover, .sf-ex:focus-visible { border-color: var(--room-accent); color: var(--text-primary, #e6edf7); outline: none; }
