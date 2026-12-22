@@ -187,6 +187,16 @@ ${rows ? `<table class="sf-board" id="sf-top"><thead><tr><th scope="col">#</th><
 const TV_LABEL = { live: 'Live', clip: 'Clip', moment: 'AI moment' };
 const kindOf = (it) => (it.kind === 'moment' ? 'moment' : it.kind === 'clip' ? 'clip' : 'live');
 
+/**
+ * What a guide tile shows under its picture: the kind's icon and name. The picture is laid over it, so when there is
+ * no picture, or it does not load (a 404, a slow media edge, a blocked image), the tile still says what it is, with
+ * no script needed. It is decoration (the row's text already names the kind), so readers skip it. A badge on the
+ * tile (LIVE at the top, a length at the bottom) keeps its own band: `badge` names that edge and the label stays out of
+ * it, so both read on the same 16:9 tile.
+ */
+const TILE_ICON = { live: 'live', clip: 'film', moment: 'spark' };
+const noPicture = (k, badge) => `<span class="sf-ch-none${badge === 'top' || badge === 'bottom' ? ` is-clear-${badge}` : ''}" aria-hidden="true">${kit.icon(TILE_ICON[k] || 'play')}<span>${esc(TV_LABEL[k] || 'Clip')}</span></span>`;
+
 /** The TV itself, shared by /watch and the party page: selected channel first, then the whole guide. */
 function tvBlock({ feed = null, selectedKey = null, empty = null } = {}) {
     const items = feed && Array.isArray(feed.items) ? feed.items : [];
@@ -209,9 +219,10 @@ function tvBlock({ feed = null, selectedKey = null, empty = null } = {}) {
         const rowKind = kindOf(it);
         const rowPlay = it.play || {};
         const on = it === first;
+        const hasLen = rowKind !== 'live' && it.duration_seconds != null;
         return `<li class="sf-ch${on ? ' is-on' : ''}" id="sf-item-${esc(idSafe(it.key))}" data-sf-i="${i}" data-sf-kind="${esc(rowKind)}" data-sf-play-type="${esc(rowPlay.type || '')}"${rowPlay.src ? ` data-sf-src="${esc(rowPlay.src)}"` : ''} data-sf-page="${esc(rowPlay.page || '')}" data-sf-thumb="${esc(it.thumbnail || '')}" data-sf-why="${esc(it.why || '')}" data-sf-channel="${esc((it.channel && it.channel.username) || '')}" data-sf-key="${esc(it.key || '')}">
 <a class="sf-ch-link" href="${esc(rowPlay.page || '#')}">
-<span class="sf-ch-thumb">${it.thumbnail ? `<img src="${esc(it.thumbnail)}" alt="" loading="lazy" decoding="async">` : ''}${rowKind !== 'live' && it.duration_seconds != null ? `<span class="sf-ch-len">${esc(clipLen(it.duration_seconds))}</span>` : ''}${rowKind === 'live' ? '<span class="sf-ch-live">LIVE</span>' : ''}</span>
+<span class="sf-ch-thumb">${noPicture(rowKind, hasLen ? 'bottom' : rowKind === 'live' ? 'top' : '')}${it.thumbnail ? `<img src="${esc(it.thumbnail)}" alt="" loading="lazy" decoding="async">` : ''}${hasLen ? `<span class="sf-ch-len">${esc(clipLen(it.duration_seconds))}</span>` : ''}${rowKind === 'live' ? '<span class="sf-ch-live">LIVE</span>' : ''}</span>
 <span class="sf-ch-body"><b>${esc(it.title || '')}</b><small>${it.channel && it.channel.username ? `@${esc(it.channel.username)} · ` : ''}${esc(it.why || TV_LABEL[rowKind])}</small></span>
 </a></li>`;
     }).join('');
