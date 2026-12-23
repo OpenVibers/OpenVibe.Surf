@@ -2,6 +2,15 @@
 
 What changed in OpenVibe.Surf, newest first. Each site also publishes its patch notes at /updates.
 
+## Unreleased — Starting soon, from Today (off by default)
+
+- **Watch shows what starts soon** (plan 225): with `SURF_WATCH_SOON=1`, `/watch` (All and Live) lists the streams on
+  OpenVibe.Today's public schedule for the next day under the TV, and `GET /api/v1/watch/soon` gives the same list.
+  Only scheduled public streams: cancelled, live, done and followers-only events are left out, and a channel on now
+  is not also listed as starting soon. Nothing in it plays: it sits apart from the guide and links to the Today page,
+  where Remind me lives. A Today that does not answer shows "The schedule is not available right now", never an empty
+  day. Off, Today is never asked.
+
 ## Unreleased — watch parties through reconnects
 
 - **A reconnect keeps the party; an ended party says so** (plan 224): a reconnecting stream gets the host, members,

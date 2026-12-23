@@ -35,6 +35,8 @@ Signed-in writes use the person's httpOnly `surf_at` Network cookie.
 - **OpenVibe.Network** — OAuth `surf` client (PKCE S256, state, server-side code exchange), JWKS and
   sign-in.
 - **OpenVibe.Chat** — only a validated room link the host pasted; Surf has no chat.
+- **OpenVibe.Today** — only with `SURF_WATCH_SOON=1`: the public schedule (`GET /api/v1/events`) behind Watch's
+  Starting soon; scheduled public streams only, never played, and a failed read is `unavailable`, not empty.
 
 ## Frontend loading model
 

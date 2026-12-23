@@ -70,6 +70,25 @@ Every card is one shape:
 - **Cursor:** opaque; it carries each Live feed's own `next` cursor. Page two does not repeat live streams.
 - **Cache-Control:** `public, max-age=30`.
 
+### Starting soon (off by default)
+
+With `SURF_WATCH_SOON=1`, `/watch` (All and Live, first page) shows **Starting soon** under the TV, and
+`GET /api/v1/watch/soon` answers the same list. It comes from OpenVibe.Today's public schedule
+(`GET /api/v1/events` on `OV_TODAY_INTERNAL_URL`, the next 24 hours): Today is the one schedule, Surf keeps none.
+
+- Only a Today event of kind `stream`, `visibility: "public"` and status `scheduled`: cancelled, live, done,
+  followers-only events and plain appointments are left out. A stream more than 15 minutes past its time is gone;
+  up to then it reads "Due now". On the page, a channel that is live in the guide is not also starting soon.
+- Nothing in it plays: it sits apart from the guide (the channel keys never tune to it), and each entry links to
+  its Today page (`SURF_TODAY_PUBLIC_URL/e/<id>`), where Remind me lives. No owner, description or link of the
+  event leaves Surf.
+- `{ "status": "ok", "items": [{ "key": "soon:tev_…", "kind": "soon", "title", "channel": { "username" },
+  "starts_at", "page", "why": "Starts in 25 min" }] }`, at most 8, soonest first, `public, max-age=60`.
+- A Today that fails, times out (`SURF_WATCH_SOURCE_TIMEOUT_MS`) or answers without a list is
+  `{ "status": "unavailable", "items": [] }` (`no-store`) and the page says "The schedule is not available right
+  now": never an empty day. Today's answer is cached 60 s; "soon" and the words are worked out again on every read.
+- Switched off, the route is `404 watch.soon_off`, the page has no section and Today is never asked.
+
 ### Watch together
 
 A signed-in person opens a party (`POST /watch/party`, from this site) and gets an unguessable id at
@@ -156,6 +175,7 @@ the home timer; everything works without it.
 | Route | Auth | Cache | What it does |
 |---|---|---|---|
 | `GET /api/v1/watch/feed` | none | `public, max-age=30` | the merged Live feed |
+| `GET /api/v1/watch/soon` | none | `public, max-age=60` | streams starting soon, from Today (`SURF_WATCH_SOON=1`, else 404) |
 | `GET /api/v1/ride/maps` | none | `public, max-age=60` | the Games surf map catalogue |
 | `GET /api/v1/ride/maps/:id` | none | `public, max-age=60` | one map and its fastest runs |
 | `POST /api/v1/web/tasks` | cookie + Origin | `private, no-store` | create one Actor task as the person |
@@ -208,6 +228,9 @@ OAuth client on the Network).
 | `SURF_GAMES_PUBLIC_URL` | `https://openvibe.games` | the embed origin and `embed_url` |
 | `SURF_LIVE_PUBLIC_URL` | `https://openvibe.live` | card page links |
 | `SURF_ACTOR_PUBLIC_URL` | `https://openvibe.actor` | the task page a person is sent to |
+| `SURF_WATCH_SOON` | off | `1` shows Starting soon from Today on `/watch` and `/api/v1/watch/soon` |
+| `OV_TODAY_INTERNAL_URL` | `http://127.0.0.1:5100` | Today's public schedule (only when `SURF_WATCH_SOON=1`) |
+| `SURF_TODAY_PUBLIC_URL` | `https://openvibe.today` | where a Starting soon entry links |
 | `SURF_WATCH_CACHE_MS` | `30000` | the merged Watch feed cache |
 | `SURF_WATCH_SOURCE_TIMEOUT_MS` | `2000` | one Live source's budget |
 | `SURF_RIDE_CACHE_MS` | `60000` | the Ride cache |

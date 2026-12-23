@@ -4,6 +4,7 @@
  * /api/v1 — the three Surfs:
  *
  *   GET  /api/v1/watch/feed?topic=all|live|clips|moments&cursor=   the merged Live feed, cached 30 s, public
+ *   GET  /api/v1/watch/soon                                        streams starting soon, from Today (SURF_WATCH_SOON)
  *   GET  /api/v1/ride/maps                                         Games' surf maps, cached 60 s, public
  *   GET  /api/v1/ride/maps/:id                                     one map and its records
  *   POST /api/v1/web/tasks                                         Surf with Vibe: one Actor task as the person
@@ -21,7 +22,7 @@ function ownOrigin(config) {
 }
 
 function createApi(ctx) {
-    const { config, feed, ride, web, log } = ctx;
+    const { config, feed, soon, ride, web, log } = ctx;
     const r = asyncRouter();
     const origin = ownOrigin(config);
 
@@ -39,6 +40,14 @@ function createApi(ctx) {
             log.warn('[OpenVibe.Surf] watch feed failed:', (err && err.message) || err);
             return problem(req, res, 502, 'watch.unavailable', 'OpenVibe.Live did not answer. Try again in a moment.');
         }
+    });
+
+    // Starting soon: Today's public schedule. Nothing in it plays; an unavailable schedule says so and is not kept.
+    r.get('/v1/watch/soon', async (req, res) => {
+        const out = soon ? await soon.list() : null;
+        if (!out) return problem(req, res, 404, 'watch.soon_off', 'Starting soon is not switched on here.');
+        res.set('Cache-Control', out.status === 'ok' ? 'public, max-age=60' : 'no-store');
+        return res.json(out);
     });
 
     // ── Ride: the Games map catalogue ───────────────────────

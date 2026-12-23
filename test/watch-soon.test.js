@@ -1,0 +1,136 @@
+'use strict';
+/**
+ * Watch · Starting soon: OpenVibe.Today's public schedule under the TV. Off by default; only Today streams still
+ * scheduled (cancelled, live, done, followers-only and plain events left out); nothing in it plays; a schedule Today
+ * could not give is said to be unavailable, never an empty day; the 60 s cache never shows a stream that has started.
+ */
+const assert = require('assert');
+const { boot, check, done } = require('./helpers/boot');
+
+const MIN = 60_000;
+
+(async () => {
+    const off = await boot();
+
+    await check('off by default: no route, no section, Today never asked', async () => {
+        const r = await off.get('/api/v1/watch/soon');
+        assert.strictEqual(r.status, 404, r.text);
+        assert.strictEqual(r.json().code, 'watch.soon_off');
+        const page = await off.get('/watch');
+        assert.strictEqual(page.status, 200);
+        assert.ok(!page.text.includes('id="sf-soon"'), 'no Starting soon section while the switch is off');
+        assert.strictEqual(off.upstreams.state.counts.today, 0);
+    });
+    await off.close();
+
+    const t = await boot({ env: { SURF_WATCH_SOON: '1' } });
+    const today = t.upstreams.state.today;
+    const at = (ms) => new Date(t.clock.now() + ms).toISOString();
+    const ev = (id, o) => ({ id, owner_subject: 'usr_01JSECRETOWNER0000000000000', kind: 'stream', channel: id.slice(4), title: `Show ${id}`, description: 'private notes', starts_at: at(25 * MIN), ends_at: null, tz: 'Europe/Berlin', status: 'scheduled', visibility: 'public', url: 'https://example.com/x', seq: 0, ...o });
+    const fresh = () => {
+        t.ctx.soon.clear();
+        t.ctx.feed.clear();
+        today.status = 200; today.delay = 0; today.raw = null;
+        today.events = [
+            ev('tev_dee', { starts_at: at(25 * MIN) }),
+            ev('tev_eve', { starts_at: at(3 * 60 * MIN) }),
+            ev('tev_fay', { starts_at: at(10 * MIN), status: 'cancelled' }),
+            ev('tev_gus', { starts_at: at(-5 * MIN), status: 'live' }),
+            ev('tev_hal', { starts_at: at(40 * MIN), status: 'done' }),
+            ev('tev_ida', { starts_at: at(50 * MIN), kind: 'event', channel: null }),
+            ev('tev_jo', { starts_at: at(55 * MIN), visibility: 'followers' }),
+            ev('tev_bo', { starts_at: at(30 * MIN) }),                       // bo is live in the guide right now
+            ev('tev_kim', { starts_at: at(-(14 * MIN + 30_000)) }),          // a little late: still due
+            ev('tev_lu', { starts_at: at(-40 * MIN) }),                      // long past its time
+            ev('tev_max', { starts_at: at(2 * 24 * 60 * MIN) }),             // not within the day
+        ];
+    };
+
+    await check('the API lists only scheduled public streams, soonest first, with its own shape and no owner', async () => {
+        fresh();
+        const r = await t.get('/api/v1/watch/soon');
+        assert.strictEqual(r.status, 200, r.text);
+        assert.strictEqual(r.headers.get('cache-control'), 'public, max-age=60');
+        const b = r.json();
+        assert.strictEqual(b.status, 'ok');
+        assert.deepStrictEqual(b.items.map((i) => i.key), ['soon:tev_kim', 'soon:tev_dee', 'soon:tev_bo', 'soon:tev_eve']);
+        assert.deepStrictEqual(b.items.map((i) => i.why), ['Due now', 'Starts in 25 min', 'Starts in 30 min', 'Starts in 3 h']);
+        const dee = b.items[1];
+        assert.deepStrictEqual(dee, { key: 'soon:tev_dee', kind: 'soon', title: 'Show tev_dee', channel: { username: 'dee' }, starts_at: today.events[0].starts_at, page: 'https://openvibe.today/e/tev_dee', why: 'Starts in 25 min' });
+        assert.ok(!r.text.includes('usr_') && !r.text.includes('private notes') && !r.text.includes('example.com'), 'no owner, description or foreign link leaves Surf');
+        const q = t.upstreams.lastFor('/api/v1/events').query;
+        assert.strictEqual(q.limit, '50');
+        assert.strictEqual(Date.parse(q.to) - Date.parse(q.from), 24 * 60 * MIN + 15 * MIN);
+    });
+
+    await check('/watch shows them under the TV, apart from the guide, and leaves out a channel that is live', async () => {
+        fresh();
+        const r = await t.get('/watch');
+        assert.strictEqual(r.status, 200);
+        const at0 = r.text.indexOf('id="sf-soon"');
+        assert.ok(at0 > 0, 'the section is drawn');
+        const section = r.text.slice(at0, r.text.indexOf('</section>', at0));
+        assert.match(section, /<h2 id="sf-soon-h">Starting soon<\/h2>/);
+        assert.match(section, /href="https:\/\/openvibe\.today\/e\/tev_dee"/);
+        assert.match(section, /<time datetime="[^"]+">Starts in 25 min<\/time>/);
+        assert.ok(!section.includes('tev_bo'), 'bo is on now, so not also starting soon');
+        assert.ok(!section.includes('tev_fay') && !section.includes('tev_gus') && !section.includes('tev_jo'), 'cancelled, live and followers-only are left out');
+        assert.ok(!section.includes('data-sf-i') && !/class="sf-ch[" ]/.test(section), 'nothing here is a channel the keys can tune to');
+        const guide = r.text.slice(r.text.indexOf('id="sf-watch-feed"'), r.text.indexOf('</ol>', r.text.indexOf('id="sf-watch-feed"')));
+        assert.ok(!guide.includes('soon:'), 'the playable guide holds no scheduled stream');
+        assert.ok(at0 > r.text.indexOf('id="sf-watch-feed"'), 'after the TV');
+    });
+
+    await check('the cache never shows a stream past its time, and the words follow the clock', async () => {
+        fresh();
+        await t.get('/api/v1/watch/soon');
+        const calls = t.upstreams.state.counts.today;
+        t.clock.advance(50_000);
+        const b = (await t.get('/api/v1/watch/soon')).json();
+        assert.strictEqual(t.upstreams.state.counts.today, calls, 'still the cached answer');
+        assert.ok(!b.items.some((i) => i.key === 'soon:tev_kim'), 'more than 15 min late now: gone');
+        assert.strictEqual(b.items[0].why, 'Starts in 24 min');
+    });
+
+    await check('a Today that fails, stalls or answers without a list is unavailable, not an empty day', async () => {
+        for (const [what, set] of [['503', () => { today.status = 503; }], ['not JSON', () => { today.raw = 'nope'; }],
+            ['no list', () => { today.raw = '{"count":0}'; }], ['too slow', () => { today.delay = 800; }]]) {
+            fresh();
+            set();
+            const r = await t.get('/api/v1/watch/soon');
+            assert.strictEqual(r.status, 200, `${what}: ${r.text}`);
+            assert.deepStrictEqual(r.json(), { status: 'unavailable', items: [] }, what);
+            assert.strictEqual(r.headers.get('cache-control'), 'no-store', what);
+            const page = await t.get('/watch');
+            assert.ok(page.text.includes('id="sf-soon-off"') && page.text.includes('The schedule is not available right now.'), what);
+            assert.ok(!page.text.includes('id="sf-soon-none"'), what);
+        }
+        // A failure is not kept: the next read asks Today again and gets the schedule.
+        today.status = 200; today.delay = 0; today.raw = null;
+        const again = (await t.get('/api/v1/watch/soon')).json();
+        assert.strictEqual(again.status, 'ok');
+        assert.ok(again.items.length > 0);
+    });
+
+    await check('an empty schedule says so; Clips and later pages draw no section', async () => {
+        fresh();
+        today.events = [];
+        const r = await t.get('/watch');
+        assert.ok(r.text.includes('id="sf-soon-none"') && r.text.includes('Nothing is on the schedule for the next day.'));
+        fresh();
+        assert.ok(!(await t.get('/watch?topic=clips')).text.includes('id="sf-soon"'));
+        assert.ok((await t.get('/watch?topic=live')).text.includes('id="sf-soon"'));
+    });
+
+    await check('two readers at once share one Today call', async () => {
+        fresh();
+        today.delay = 150;
+        const before = t.upstreams.state.counts.today;
+        const [a, b] = await Promise.all([t.get('/api/v1/watch/soon'), t.get('/api/v1/watch/soon')]);
+        assert.strictEqual(t.upstreams.state.counts.today - before, 1);
+        assert.deepStrictEqual(a.json(), b.json());
+    });
+
+    await t.close();
+    done();
+})();

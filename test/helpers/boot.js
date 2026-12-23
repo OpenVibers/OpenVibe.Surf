@@ -25,6 +25,8 @@ async function boot(opts = {}) {
         OV_LIVE_INTERNAL_URL: upstreams.url,
         OV_GAMES_INTERNAL_URL: upstreams.url,
         OV_ACTOR_INTERNAL_URL: upstreams.url,
+        OV_TODAY_INTERNAL_URL: upstreams.url,
+        SURF_TODAY_PUBLIC_URL: 'https://openvibe.today',
         SURF_GAMES_PUBLIC_URL: 'https://openvibe.games',
         SURF_LIVE_PUBLIC_URL: 'https://openvibe.live',
         SURF_ACTOR_PUBLIC_URL: 'https://openvibe.actor',
