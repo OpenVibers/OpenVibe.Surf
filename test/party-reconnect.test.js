@@ -354,6 +354,72 @@ const closeAll = () => { for (const s of opened.splice(0)) s.close(); };
         assert.strictEqual(c.pending(), 0);
     } finally { closeAll(); } });
 
+    await check('waiting-for-host: `waiting` keeps "Waiting for the host" and asks every 5 s without using up the 8 tries', async () => { try {
+        const party = await newParty();
+        const m = await open(party, memberCookie);
+        const waiting = /^Surf restarted\. Waiting for the host to come back…$/;
+        m.last().emit('open');
+        m.last().emit('state', stateOf({ channel_key: m.on() }));
+        m.last().fail(2);                   // Surf went away
+        m.advance(30_000);
+        assert.strictEqual(m.sources.length, 2);
+        // Surf is back but the host is not: each stream says `waiting` once and Surf closes it.
+        for (let i = 0; i < 20; i++) {
+            const s = m.last();
+            s.emit('open');
+            if (i) assert.match(m.status().textContent, waiting, `connect ${i} keeps the words while it opens`);
+            s.emit('waiting', { reason: 'restart' });
+            assert.match(m.status().textContent, waiting);
+            assert.strictEqual(m.status().classList.contains('is-bad'), false, 'waiting is not an error');
+            s.fail(0);                      // the browser would reconnect on its own; the page closes it and asks itself
+            assert.strictEqual(s.readyState, 2);
+            assert.match(m.status().textContent, waiting, `close ${i} keeps the words`);
+            const before = m.sources.length;
+            m.advance(4_999);
+            assert.strictEqual(m.sources.length, before, 'not sooner than 5 s');
+            m.advance(1);
+            assert.strictEqual(m.sources.length, before + 1, 'again after 5 s');
+        }
+        // 20 waits later the 8 tries are all there: a Surf that stops answering still gets 8 retries, then "Reload".
+        const tried = m.sources.length;
+        for (let i = 0; i < 8; i++) { m.last().fail(0); m.advance(30_000); }
+        assert.strictEqual(m.sources.length, tried + 8, 'all 8 retries were left');
+        assert.match(m.status().textContent, /^Reconnecting/);
+        m.last().fail(0);
+        assert.match(m.status().textContent, /not answering\. Reload/);
+
+        // The host brings the party back: the page follows again, and a later error counts as a try once more.
+        const b = await open(party, memberCookie);
+        b.last().emit('open');
+        b.last().emit('waiting', { reason: 'restart' });
+        b.last().fail(0);
+        b.advance(5_000);
+        b.last().emit('open');
+        b.last().emit('state', stateOf({ channel_key: b.on() }));
+        assert.strictEqual(b.status().textContent, 'Following the host.');
+        b.last().fail(2);
+        assert.match(b.status().textContent, /^Reconnecting/, 'no longer waiting: an error is a try again');
+        b.advance(2_000);
+        b.last().emit('open');
+        assert.strictEqual(b.status().textContent, 'Following the host.', 'a plain reconnect says so again');
+
+        // Waiting is bounded too (Surf says `ended` long before), and a TV that left stops its queued ask.
+        const w = await open(party, memberCookie);
+        for (let i = 0; i <= 180; i++) { w.last().emit('open'); w.last().emit('waiting', {}); w.last().fail(0); w.advance(5_000); }
+        assert.match(w.status().textContent, /host has not come back\. Reload/);
+        const asked = w.sources.length;
+        w.advance(600_000);
+        assert.strictEqual(w.sources.length, asked, 'no ask after giving up');
+        const d = await open(party, memberCookie);
+        d.last().emit('open');
+        d.last().emit('waiting', {});
+        d.last().fail(0);
+        d.q('[data-sf-tv]').remove();
+        d.advance(60_000);
+        assert.strictEqual(d.sources.length, 1, 'a TV that left asks nothing more');
+        assert.strictEqual(d.pending(), 0);
+    } finally { closeAll(); } });
+
     await check('after a restart the stream says the party ended instead of failing silently', async () => { try {
         t.ctx.parties.clear();
         const back = stream(t, `${path}/events`, hostCookie);
