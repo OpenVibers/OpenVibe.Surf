@@ -36,7 +36,7 @@ async function boot(opts = {}) {
     for (const [k, v] of Object.entries(opts.env || {})) if (v === null) delete env[k];
 
     const clock = {
-        t: Date.now(),
+        t: opts.at || Date.now(),
         now() { return this.t; },
         advance(ms) { this.t += ms; },
     };

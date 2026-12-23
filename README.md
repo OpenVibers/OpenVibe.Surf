@@ -100,7 +100,9 @@ pasted one, a link to an OpenVibe.Chat room (`https://openvibe.chat/...`, valida
   the party back (same link, host, chat link and position), and the others' bring them back into it. A member who
   is back first gets one `waiting` event ("Waiting for the host"; the page itself answers 503) and tries again every
   5 s. After those 10 minutes it is `ended`. Leaving deletes the cookie, so someone who left is never brought back,
-  and a party that ended while Surf kept running never comes back.
+  and a party that ended while Surf kept running never comes back. The page renews its cookie every 2 minutes and
+  when it becomes host (`POST /watch/p/<id>/ticket`); a cookie older than 12 minutes at the restart counts for nothing,
+  so a party whose window passed in an earlier restart stays ended, and a later host outranks an earlier one.
 
 ## Ride
 

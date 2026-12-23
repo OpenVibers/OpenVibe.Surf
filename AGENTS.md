@@ -88,8 +88,10 @@ the pages, sign-in origin rules, discovery/agent twins, contrast and links.
   server-rendered HTML. No database and no schema: do not add a migration without a design change.
 - **Party resume (design 2026-12-22):** with `SURF_PARTY_RESUME_KEY` set, each member's browser keeps a sealed
   (AES-256-GCM) httpOnly, SameSite=Strict `surf_party` cookie scoped to `/watch/p/<id>`. The host's carries the chat
-  link and the last play state. A ticket counts only if it was made before this process started and is used within 10
-  minutes of the start, and only for the same person and party. Leaving deletes it. Surf still stores nothing; never
+  link and the last play state. The party page renews it every 2 minutes and when it becomes host
+  (`POST /watch/p/<id>/ticket`). A ticket counts only if it was made before this process started, at most 12 minutes
+  before it, is used within 10 minutes of the start, and only for the same person and party; a later host's ticket
+  outranks an earlier host's. Leaving deletes it. Surf still stores nothing; never
   turn this into a file or a database.
 - **Nothing durable may be assumed.** Parties, caches and tokens-in-flight die on restart; a feature
   that needs to survive one belongs in another service, not in Surf's memory.

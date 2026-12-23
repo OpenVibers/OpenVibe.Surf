@@ -245,7 +245,7 @@ ${tvBlock({ feed })}
 }
 
 /** The party bar: members, host, Share, Leave, and the optional OpenVibe.Chat room link (a link only). */
-function partyBar({ party = {}, isHost = false, partyPath = '' } = {}) {
+function partyBar({ party = {}, isHost = false, partyPath = '', resumeMs = 0 } = {}) {
     const chat = party.chat_url ? String(party.chat_url) : null;
     const chatLink = chat
         ? `<p class="sf-party-chat" data-sf-party-chat><a href="${esc(chat)}" target="_blank" rel="noopener noreferrer">${kit.icon('globe')}Chat in OpenVibe.Chat</a></p>`
@@ -253,7 +253,7 @@ function partyBar({ party = {}, isHost = false, partyPath = '' } = {}) {
     const chatForm = isHost
         ? `<form class="sf-party-chat-form" data-sf-party-chat-form action="${esc(partyPath)}/chat" method="post"><label for="sf-party-chat-url" class="sf-fine">OpenVibe.Chat room link (optional)</label><input id="sf-party-chat-url" name="chat_url" type="url" inputmode="url" maxlength="500" placeholder="https://openvibe.chat/..." value="${esc(chat || '')}"><button class="ovk-btn ovk-btn--quiet ovk-btn--small" type="submit">Set</button></form>`
         : '';
-    return `<section class="sf-party" id="sf-party" data-sf-party data-sf-party-id="${esc(party.id || '')}" data-sf-party-is-host="${isHost ? '1' : '0'}" data-sf-party-channel="${esc(party.channel_key || '')}" data-sf-party-position="${esc(party.position_s == null ? 0 : party.position_s)}" data-sf-party-playing="${party.playing === false ? '0' : '1'}" data-sf-party-at="${esc(party.at || 0)}" data-sf-party-url="${esc(partyPath)}">
+    return `<section class="sf-party" id="sf-party" data-sf-party data-sf-party-id="${esc(party.id || '')}" data-sf-party-is-host="${isHost ? '1' : '0'}" data-sf-party-channel="${esc(party.channel_key || '')}" data-sf-party-position="${esc(party.position_s == null ? 0 : party.position_s)}" data-sf-party-playing="${party.playing === false ? '0' : '1'}" data-sf-party-at="${esc(party.at || 0)}" data-sf-party-url="${esc(partyPath)}"${resumeMs ? ` data-sf-party-resume="${esc(resumeMs)}"` : ''}>
 <div class="sf-party-bar">
 <p class="sf-party-who"><span class="sf-party-dot" aria-hidden="true"></span>Watch together · <b data-sf-party-members>${esc(party.members == null ? 1 : party.members)}</b> here · host <b data-sf-party-host-name>${esc(party.host || 'the host')}</b></p>
 <div class="sf-party-actions">${kit.share({ title: 'Watch together on OpenVibe.Surf', url: `${layoutLib.baseUrl()}${partyPath}`, text: 'Watch the same OpenVibe.Live channel at the same moment with friends.' })}
@@ -264,10 +264,10 @@ ${chatLink}${chatForm}
 </section>`;
 }
 
-function party({ feed = null, party: p = {}, selectedKey = null, isHost = false, partyPath = '' } = {}) {
+function party({ feed = null, party: p = {}, selectedKey = null, isHost = false, partyPath = '', resumeMs = 0 } = {}) {
     const body = `<div class="sf-wrap sf-page-pad sf-party-page">
 <header class="sf-page-h sf-watch-h"><div><p class="sf-kicker">Watch · Together</p><h1>Watch together</h1></div><a class="sf-more" href="/watch">Back to Watch${kit.icon('chevron')}</a></header>
-${partyBar({ party: p, isHost, partyPath })}
+${partyBar({ party: p, isHost, partyPath, resumeMs })}
 ${tvBlock({ feed, selectedKey, empty: "This party's channel is not in the guide right now, or OpenVibe.Live did not answer. Try again in a moment." })}
 </div>`;
     return layout({ title: 'Watch together', description: 'Watch the same OpenVibe.Live channel at the same moment with friends: the host picks, everyone follows.', path: partyPath, robots: 'noindex, nofollow', body, active: '/watch' });

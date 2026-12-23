@@ -135,6 +135,8 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
             id,
             hostId: who.key,
             hostName: who.name,
+            // When the present host became host: a resume ticket from a later host outranks the one that restored it.
+            hostSince: t,
             members: new Map([[who.key, member]]),
             state: {
                 channel_key: channelKeyOf(channelKey),
@@ -163,22 +165,13 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
         const t = now();
         const key = String(ticket.k);
         const name = clean(ticket.n, 80) || 'A surfer';
-        const s = ticket.s && typeof ticket.s === 'object' ? ticket.s : {};
-        const position = finite(s.position_s);
-        const at = finite(s.at);
-        let channel = null;
-        try { channel = channelKeyOf(s.channel_key); } catch { channel = null; }
         const party = {
             id: ticket.p,
             hostId: key,
             hostName: name,
+            hostSince: finite(ticket.hs) || finite(ticket.ca) || t,
             members: new Map([[key, { key, name, joinedAt: t }]]),
-            state: {
-                channel_key: channel,
-                position_s: position == null || position < 0 || position > 7 * 24 * 60 * 60 ? 0 : position,
-                playing: s.playing !== false,
-                at: at == null || at < 0 || at > t ? t : at,
-            },
+            state: ticketState(ticket, t),
             chatUrl: validChatUrl(ticket.c),
             createdAt: finite(ticket.ca) || t,
             emptySince: null,
@@ -186,6 +179,39 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
         };
         parties.set(party.id, party);
         return party;
+    }
+
+    /** The play state a host's ticket carried, made safe. */
+    function ticketState(ticket, t) {
+        const s = ticket.s && typeof ticket.s === 'object' ? ticket.s : {};
+        const position = finite(s.position_s);
+        const at = finite(s.at);
+        let channel = null;
+        try { channel = channelKeyOf(s.channel_key); } catch { channel = null; }
+        return {
+            channel_key: channel,
+            position_s: position == null || position < 0 || position > 7 * 24 * 60 * 60 ? 0 : position,
+            playing: s.playing !== false,
+            at: at == null || at < 0 || at > t ? t : at,
+        };
+    }
+
+    /**
+     * After a restart, a member's host ticket that is newer than the host who brought the party back (that one left on
+     * one device and still had a ticket on another) hands them the party again, with their play state and chat link.
+     * Returns true when the host changed. The member must already be in the party.
+     */
+    function rehost(party, ticket) {
+        const since = finite(ticket && ticket.hs);
+        if (!ticket || !ticket.h || since == null || party.hostSince == null || since <= party.hostSince) return false;
+        const member = party.members.get(String(ticket.k));
+        if (!member || party.hostId === member.key) return false;
+        party.hostId = member.key;
+        party.hostName = member.name;
+        party.hostSince = since;
+        party.state = ticketState(ticket, now());
+        party.chatUrl = validChatUrl(ticket.c);
+        return true;
     }
 
     function memberOf(party, viewer) {
@@ -205,7 +231,7 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
         const member = { key: who.key, name: who.name, joinedAt: now() };
         party.members.set(who.key, member);
         // A party whose host left with nobody left has no host; the first person back is it.
-        if (!party.hostId) { party.hostId = who.key; party.hostName = who.name; }
+        if (!party.hostId) { party.hostId = who.key; party.hostName = who.name; party.hostSince = now(); }
         party.emptySince = null;
         return member;
     }
@@ -218,6 +244,7 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
             const next = [...party.members.values()].sort((a, b) => (a.joinedAt - b.joinedAt) || a.key.localeCompare(b.key))[0] || null;
             party.hostId = next ? next.key : null;
             party.hostName = next ? next.name : null;
+            party.hostSince = next ? now() : null;
             hostChanged = true;
         }
         if (party.members.size === 0 && party.emptySince == null) party.emptySince = now();
@@ -279,7 +306,7 @@ function createParties({ now = () => Date.now(), ttlMs = DEFAULT_TTL_MS, maxPart
     function clear() { parties.clear(); }
 
     return {
-        create, restore, get, join, leave, command, setChat, isHost, memberOf, snapshot,
+        create, restore, rehost, get, join, leave, command, setChat, isHost, memberOf, snapshot,
         attach, detach, sweep, clear,
         get size() { return parties.size; },
         get parties() { return parties; },

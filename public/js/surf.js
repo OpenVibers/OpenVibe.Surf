@@ -69,6 +69,9 @@
         // detached: the TV left the document (a Boost navigation); syncGen: bumped by every newer sync, so a seek that
         // waited for a video's metadata never lands after a newer command, another channel or the end of the party.
         var detached = false, syncGen = 0, PARTY_TRIES = 8;
+        // With party resume on, Surf asks the page to renew this browser's resume ticket this often (ms), so the ticket
+        // says who hosts now and a party nobody is in any more cannot come back after a later restart.
+        var resumeEvery = party ? Number(party.getAttribute('data-sf-party-resume')) || 0 : 0, resumeTimer = 0;
 
         function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
         function link(href, text) { var a = el('a'); a.href = href; a.textContent = text; return a; }
@@ -182,7 +185,7 @@
             party.setAttribute('data-sf-party-is-host', isHost ? '1' : '0');
             lockControls(!isHost);
             if (chatForm) chatForm.hidden = !isHost;
-            if (isHost) party.removeAttribute('data-sf-party-unavailable');
+            if (isHost) { party.removeAttribute('data-sf-party-unavailable'); renewTicket(); }
             say(isHost ? 'You are now the host: everyone follows your channel, play and seek.' : 'Following the host.');
         }
 
@@ -221,6 +224,14 @@
             }
         }
 
+        // Only while this page is in the party (a stream open or opening); a party not back after a restart keeps it.
+        function renewTicket() {
+            if (!resumeEvery || partyOver || gone() || !partEvent || typeof fetch === 'undefined') return;
+            fetch(partyPath + '/ticket', { method: 'POST', credentials: 'same-origin', headers: { accept: 'application/json' } })
+                .catch(function () { /* the next renewal, or the stream, says more */ });
+        }
+        if (resumeEvery) resumeTimer = setInterval(renewTicket, Math.max(30000, resumeEvery));
+
         // Stop listening: the stream and any queued retry.
         function stopTransport() {
             clearTimeout(partyRetry);
@@ -229,7 +240,7 @@
         }
         // The TV left the document: nothing of the party may run on for it.
         function gone() {
-            if (!detached && !document.body.contains(root)) { detached = true; clearInterval(drift.timer); stopTransport(); }
+            if (!detached && !document.body.contains(root)) { detached = true; clearInterval(drift.timer); clearInterval(resumeTimer); stopTransport(); }
             return detached;
         }
 
@@ -244,6 +255,7 @@
             if (partyOver) return;
             var why = Object.prototype.hasOwnProperty.call(ENDED, reason) ? reason : 'ended';
             partyOver = true;
+            clearInterval(resumeTimer);
             syncGen += 1;
             partyState = null;
             stopTransport();

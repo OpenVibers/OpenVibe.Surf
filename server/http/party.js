@@ -10,6 +10,7 @@
  *   POST /watch/p/:id/command          host only, this site only: { channel_key, position_s, playing, at }
  *   POST /watch/p/:id/leave            anyone in the party; the last one out starts the 30-minute TTL
  *   POST /watch/p/:id/chat             host only: a validated https://openvibe.chat/... room URL (no chat here)
+ *   POST /watch/p/:id/ticket           a member, this site only, resume on: renews this browser's resume ticket (204)
  *
  * State is in memory (watch/party.js): a restart ends every party; no database, no Events. With SURF_PARTY_RESUME_KEY
  * set, each member's browser keeps a sealed resume ticket (watch/resume.js): after a restart of at most 10 minutes the
@@ -69,6 +70,11 @@ function createPartyRoutes(ctx) {
         try {
             if (party) {
                 parties.join(party, req.viewer);
+                // A later host than the one who brought the party back takes it again, with their play state.
+                if (parties.rehost(party, ticket)) {
+                    broadcast(party, 'command', party.state);
+                    if (party.chatUrl) broadcast(party, 'chat', { chat_url: party.chatUrl });
+                }
                 broadcastMembers(party);
                 return { party };
             }
@@ -150,6 +156,7 @@ function createPartyRoutes(ctx) {
             selectedKey: state.channel_key,
             isHost: parties.isHost(party, req.viewer),
             partyPath: `/watch/p/${party.id}`,
+            resumeMs: resume.refreshMs,
         }), { viewer: req.viewer });
     });
 
@@ -265,6 +272,24 @@ function createPartyRoutes(ctx) {
         if (out.left) broadcastMembers(party);
         if (isJson(req)) return res.json({ ok: true, ...out });
         return res.redirect(303, '/watch');
+    });
+
+    // ── Renew this browser's resume ticket: the page does it every few minutes and when it becomes host, so a ticket
+    // says who hosts now and goes stale once nobody is in the party any more (watch/resume.js).
+    r.post('/watch/p/:id/ticket', (req, res) => {
+        noStore(res);
+        if (crossSite(req, origin)) return problem(req, res, 403, 'party.cross_site', 'A party ticket is renewed from openvibe.surf itself.');
+        if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to watch together.');
+        if (!resume.enabled) return problem(req, res, 404, 'party.resume_off', 'Watch parties do not come back after a restart here.');
+        const party = parties.get(req.params.id);
+        if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
+        if (!parties.memberOf(party, req.viewer)) {
+            // This person left (perhaps on another device): their ticket goes too. A party not back yet keeps them.
+            resume.forget(res, party.id);
+            return problem(req, res, 403, 'party.join', 'You are not in this party.');
+        }
+        resume.remember(res, party, req.viewer);
+        return res.status(204).end();
     });
 
     // ── The OpenVibe.Chat room link (a link only: there is no chat inside Surf) ──

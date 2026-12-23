@@ -5,16 +5,21 @@
  *
  * Surf keeps nothing durable. Instead each member's own browser keeps a sealed ticket for one party, in an httpOnly,
  * SameSite=Strict cookie scoped to `/watch/p/<id>`: the member's key and name, and for the host also the chat link and
- * the last play state. Only Surf can read or make one (AES-256-GCM under the key). A ticket is honoured only when it
- * was made before this process started and within RESUME_WINDOW_MS of the start, so it can bring a party back after a
- * restart and never revive one that ended while Surf was running. Leaving deletes the ticket, so a share given up is
- * not resumed.
+ * the last play state. Only Surf can read or make one (AES-256-GCM under the key). A page in a party renews its ticket
+ * every REFRESH_MS (and when its role changes), so the ticket always says who hosts now. A ticket is honoured only when
+ * it was made before this process started, at most TICKET_FRESH_MS before it, and is used within RESUME_WINDOW_MS of
+ * the start: it brings a party back after a brief restart, and never revives one that ended while Surf was running,
+ * nor one whose window passed in an earlier restart (nobody renewed its tickets since). Leaving deletes the ticket, so
+ * a share given up is not resumed.
  */
 const crypto = require('crypto');
-const { personOf } = require('./party');
+const { personOf, ID_RE } = require('./party');
 
 const COOKIE = 'surf_party';
 const RESUME_WINDOW_MS = 10 * 60 * 1000;
+const REFRESH_MS = 2 * 60 * 1000;
+// The last renewal before the stop, plus a restart of at most RESUME_WINDOW_MS.
+const TICKET_FRESH_MS = RESUME_WINDOW_MS + REFRESH_MS;
 const TICKET_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 const AAD = Buffer.from('openvibe.surf party resume v1');
 
@@ -53,7 +58,7 @@ function createResume({ key = '', now = () => Date.now(), secure = true } = {}) 
         if (!enabled || !member) return;
         const ticket = { v: 1, p: party.id, k, n: member.name, iat: now() };
         if (party.hostId === k) {
-            Object.assign(ticket, { h: 1, c: party.chatUrl, s: party.state, ca: party.createdAt });
+            Object.assign(ticket, { h: 1, hs: party.hostSince, c: party.chatUrl, s: party.state, ca: party.createdAt });
         }
         res.cookie(COOKIE, seal(ticket), {
             path: pathOf(party.id), httpOnly: true, sameSite: 'strict', secure, maxAge: TICKET_MAX_AGE_MS,
@@ -61,7 +66,7 @@ function createResume({ key = '', now = () => Date.now(), secure = true } = {}) 
     }
 
     function forget(res, id) {
-        if (enabled) res.clearCookie(COOKIE, { path: pathOf(id), httpOnly: true, sameSite: 'strict', secure });
+        if (enabled && ID_RE.test(String(id))) res.clearCookie(COOKIE, { path: pathOf(id), httpOnly: true, sameSite: 'strict', secure });
     }
 
     /** This person's ticket for party `id`, when it may still bring them back after the restart; else null. */
@@ -72,11 +77,11 @@ function createResume({ key = '', now = () => Date.now(), secure = true } = {}) 
         const raw = req.cookies && req.cookies[COOKIE];
         const ticket = raw ? unseal(raw) : null;
         if (!ticket || ticket.v !== 1 || ticket.p !== String(id) || !ticket.k || ticket.k !== keyOf(viewer)) return null;
-        if (typeof ticket.iat !== 'number' || ticket.iat >= bootAt || t - ticket.iat > TICKET_MAX_AGE_MS) return null;
+        if (typeof ticket.iat !== 'number' || ticket.iat >= bootAt || bootAt - ticket.iat > TICKET_FRESH_MS) return null;
         return ticket;
     }
 
-    return { enabled, bootAt, remember, forget, read };
+    return { enabled, bootAt, refreshMs: enabled ? REFRESH_MS : 0, remember, forget, read };
 }
 
-module.exports = { createResume, COOKIE, RESUME_WINDOW_MS, TICKET_MAX_AGE_MS };
+module.exports = { createResume, COOKIE, RESUME_WINDOW_MS, REFRESH_MS, TICKET_FRESH_MS, TICKET_MAX_AGE_MS };

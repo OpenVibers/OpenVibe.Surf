@@ -8,7 +8,9 @@ What changed in OpenVibe.Surf, newest first. Each site also publishes its patch 
   member's browser keeps a sealed resume cookie. Within 10 minutes of a restart the host's brings the party back with
   its link, host, chat link and position, and members come back into it; a member who is back first sees "Waiting for
   the host". Leaving deletes the cookie; a ticket for another person, another party or a party that ended while Surf
-  ran brings nothing back. Surf still stores nothing.
+  ran brings nothing back. The page renews its cookie every 2 minutes and when it becomes host, so a host promoted
+  before the restart brings the party back, a later host outranks one who left on another device, and a party whose
+  window passed in an earlier restart stays ended. Surf still stores nothing.
 
 ## Unreleased — watch parties through reconnects
 
