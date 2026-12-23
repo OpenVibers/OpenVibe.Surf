@@ -9,6 +9,7 @@
  *   - <head>: the shared app icon, the room's stylesheets, this site's content-hashed surf.css
  *   - the navbar's session probe (/auth/me), sign-in and sign-out URLs and silent sign-in, as every site's
  *   - surf.js on every page (deferred), for the main session's progressive enhancement
+ *   - TV mode (`tv: true`): a browser opts in with ?tv=1 and the shared navbar then loads ov-tv.js
  */
 const shell = require('openvibe-shared/shell');
 const ovServe = require('openvibe-shared/serve');
@@ -53,6 +54,9 @@ function layout({ title, description, canonical, path, robots = 'index, follow',
         tokenUrl: '/auth/navbar-token',
         loginUrl: '/auth/login?next={path}',
         logoutUrl: '/auth/logout?next={path}',
+        // TV mode (plan 178): lets a browser opt in with ?tv=1 (?tv=0 ends it); only then the navbar loads ov-tv.js for
+        // remote-control focus and larger text. A browser that has not opted in loads and shows nothing new.
+        tv: true,
     };
     const footer = { service: 'surf', variant: 'full', mount: '#ov-footer', brandName: NAME };
     return shell.page({

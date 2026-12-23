@@ -2,6 +2,13 @@
 
 What changed in OpenVibe.Surf, newest first. Each site also publishes its patch notes at /updates.
 
+## Unreleased — TV mode
+
+- **TV mode can be turned on in a browser** (plan 178): every page tells the shared navbar `tv: true`. A TV or kiosk
+  browser opened once with `?tv=1` then gets openvibe-shared's ov-tv.js: the arrow keys move focus, Back closes a
+  dialog or goes back a page, and the text is larger. `?tv=0` ends it. A browser that never opted in, on a phone or
+  a desktop, loads and shows nothing new.
+
 ## Unreleased — watch parties through reconnects
 
 - **A reconnect keeps the party; an ended party says so** (plan 224): a reconnecting stream gets the host, members,
