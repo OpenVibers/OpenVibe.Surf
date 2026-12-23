@@ -168,6 +168,8 @@ const hasState = (out) => out.some((e) => e.event === 'state');
     const twoPath = two.json().url;
     const danOtherDevice = ticketOf(two);
     const eveMember = ticketOf(await c.get(twoPath, { as: eve }));
+    // fay joins after eve, so eve is the one promoted (with equal join times the random subjects would decide).
+    c.clock.t += 1000;
     assert.ok(ticketOf(await c.get(twoPath, { as: fay })));
     c.clock.t += 1000;
     assert.strictEqual((await c.get(`${twoPath}/leave`, { as: dan, method: 'POST', json: {}, headers: own })).status, 200);
