@@ -383,14 +383,16 @@ function developers() {
     return layout({ title: 'The Surf API', path: '/developers', body, active: '/developers' });
 }
 
-function notFound({ party = false, map = false } = {}) {
-    const text = party
+function notFound({ party = false, waiting = false, map = false } = {}) {
+    const text = waiting
+        ? 'Surf restarted. Your party comes back when its host opens it again. Try again in a minute, or start a new one from <a href="/watch">Watch</a>.'
+        : party
         ? 'This watch party has ended, or its link is not one we made. A restart or 30 quiet minutes ends a party. Start a new one from <a href="/watch">Watch</a>.'
         : map
             ? 'There is no map by that name. Pick one from <a href="/ride">the maps</a>, or see <a href="/watch">what\'s on</a>.'
             : 'There is nothing at this address. Try <a href="/ride">a map</a>, <a href="/watch">what\'s on</a> or <a href="/web">asking Vibe</a>.';
-    const body = `<div class="sf-wrap sf-page-pad sf-narrow"><div class="sf-empty" id="sf-not-found">${kit.icon('game')}<h1>${party ? 'Party over' : map ? 'Map not found' : 'Wiped out'}</h1><p>${text}</p></div></div>`;
-    return layout({ title: 'Not found', robots: 'noindex, follow', body, active: '/' });
+    const body = `<div class="sf-wrap sf-page-pad sf-narrow"><div class="sf-empty" id="sf-not-found">${kit.icon('game')}<h1>${waiting ? 'Waiting for the host' : party ? 'Party over' : map ? 'Map not found' : 'Wiped out'}</h1><p>${text}</p></div></div>`;
+    return layout({ title: waiting ? 'Waiting for the host' : 'Not found', robots: 'noindex, follow', body, active: '/' });
 }
 
 module.exports = {

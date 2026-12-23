@@ -65,7 +65,7 @@
             playing: party.getAttribute('data-sf-party-playing') !== '0',
             at: Number(party.getAttribute('data-sf-party-at')) || Date.now(),
         } : null;
-        var applying = false, partEvent = null, programmatic = 0, partyOver = false, partyTries = 0, partyRetry = null;
+        var applying = false, partEvent = null, programmatic = 0, partyOver = false, partyTries = 0, partyRetry = null, hostAway = false;
         // detached: the TV left the document (a Boost navigation); syncGen: bumped by every newer sync, so a seek that
         // waited for a video's metadata never lands after a newer command, another channel or the end of the party.
         var detached = false, syncGen = 0, PARTY_TRIES = 8;
@@ -270,6 +270,13 @@
             };
             var data = function (e) { try { return JSON.parse(e.data) || null; } catch (err) { return null; } };
             on('ended', function (e) { var d = data(e); endParty(d && d.reason); });
+            // Surf restarted and the host has not brought the party back yet: wait for them (Surf says `ended` if
+            // they do not come back within its window), without using up the tries kept for an unanswering Surf.
+            on('waiting', function () {
+                hostAway = true;
+                partyTries = 0;
+                say('Surf restarted. Waiting for the host to come back…', true);
+            });
             on('open', function () {
                 partyTries = 0;
                 say(isHost ? 'You are the host: everyone follows your channel, play and seek.' : 'Following the host.');
@@ -299,6 +306,7 @@
             // page tries again itself, slower each time, and gives up after PARTY_TRIES, so recovery is always bounded.
             on('error', function () {
                 stopTransport();
+                if (hostAway) { hostAway = false; partyRetry = setTimeout(connectParty, 5000); return; }
                 partyTries += 1;
                 if (partyTries > PARTY_TRIES) { say('The party is not answering. Reload the page to try again.', true); return; }
                 say('Reconnecting to the party…', true);

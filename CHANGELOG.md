@@ -2,6 +2,14 @@
 
 What changed in OpenVibe.Surf, newest first. Each site also publishes its patch notes at /updates.
 
+## Unreleased — watch parties through a restart
+
+- **A brief restart need not end a party** (plan 224, off by default): with `SURF_PARTY_RESUME_KEY` set, each
+  member's browser keeps a sealed resume cookie. Within 10 minutes of a restart the host's brings the party back with
+  its link, host, chat link and position, and members come back into it; a member who is back first sees "Waiting for
+  the host". Leaving deletes the cookie; a ticket for another person, another party or a party that ended while Surf
+  ran brings nothing back. Surf still stores nothing.
+
 ## Unreleased — watch parties through reconnects
 
 - **A reconnect keeps the party; an ended party says so** (plan 224): a reconnecting stream gets the host, members,

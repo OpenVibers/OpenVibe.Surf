@@ -11,7 +11,10 @@
  *   POST /watch/p/:id/leave            anyone in the party; the last one out starts the 30-minute TTL
  *   POST /watch/p/:id/chat             host only: a validated https://openvibe.chat/... room URL (no chat here)
  *
- * State is in memory (watch/party.js): a restart ends every party; no database, no Events.
+ * State is in memory (watch/party.js): a restart ends every party; no database, no Events. With SURF_PARTY_RESUME_KEY
+ * set, each member's browser keeps a sealed resume ticket (watch/resume.js): after a restart of at most 10 minutes the
+ * host's ticket brings the party back and the others' bring them back into it; until the host is back, a member's
+ * stream gets one `waiting` event and tries again.
  */
 const express = require('express');
 const { http } = require('openvibe-contracts');
@@ -43,7 +46,7 @@ function crossSite(req, origin) {
 }
 
 function createPartyRoutes(ctx) {
-    const { parties, feed, config, log } = ctx;
+    const { parties, resume, feed, config, log } = ctx;
     const r = asyncRouter();
     const origin = ownOrigin(config);
 
@@ -53,6 +56,29 @@ function createPartyRoutes(ctx) {
     };
     const signedIn = (req) => req.viewer && req.viewer.kind === 'user';
     const isJson = (req) => prefersJson(req);
+
+    /**
+     * The party at :id. After a restart a resume ticket brings it back (the host's) or brings this member back into
+     * it; `waiting` is a member whose host has not come back yet.
+     */
+    function find(req) {
+        const party = parties.get(req.params.id);
+        if (!resume.enabled || !signedIn(req) || (party && parties.memberOf(party, req.viewer))) return { party };
+        const ticket = resume.read(req, req.params.id, req.viewer);
+        if (!ticket) return { party };
+        try {
+            if (party) {
+                parties.join(party, req.viewer);
+                broadcastMembers(party);
+                return { party };
+            }
+            const back = parties.restore(ticket);
+            return { party: back, waiting: !back };
+        } catch (err) {
+            log.warn('[OpenVibe.Surf] watch party resume failed:', (err && err.message) || err);
+            return { party };
+        }
+    }
 
     function fail(req, res, err) {
         if (err instanceof PartyError) return problem(req, res, err.status, err.code, err.message);
@@ -83,6 +109,7 @@ function createPartyRoutes(ctx) {
             const opts = { host: req.viewer, channelKey, positionS: body.position_s, playing: body.playing, chatUrl: body.chat_url };
             if (body.at != null) opts.at = body.at;
             const party = parties.create(opts);
+            resume.remember(res, party, req.viewer);
             const url = `/watch/p/${party.id}`;
             res.set('Location', url);
             if (isJson(req)) return res.status(201).json({ id: party.id, url, events_url: `${url}/events`, party: parties.snapshot(party) });
@@ -95,7 +122,8 @@ function createPartyRoutes(ctx) {
     // ── The party page (joining happens here; the SSE stream only serves members) ──
     r.get('/watch/p/:id', async (req, res) => {
         noStore(res);
-        const party = parties.get(req.params.id);
+        const { party, waiting } = find(req);
+        if (waiting) return send(res.set('Retry-After', '30'), 503, views.notFound({ party: true, waiting: true }), { viewer: req.viewer });
         if (!party) return send(res, 404, views.notFound({ party: true }), { viewer: req.viewer });
         if (!signedIn(req)) {
             return res.redirect(303, `/auth/login?next=${encodeURIComponent(`/watch/p/${party.id}`)}`);
@@ -108,6 +136,7 @@ function createPartyRoutes(ctx) {
             throw err;
         }
         if (party.members.size > had) broadcastMembers(party);
+        resume.remember(res, party, req.viewer);
         let out = null;
         try {
             out = await feed.feed('all', null);
@@ -127,11 +156,19 @@ function createPartyRoutes(ctx) {
     // ── SSE: one initial state, then host commands and membership changes ──
     r.get('/watch/p/:id/events', (req, res) => {
         noStore(res);
-        const party = parties.get(req.params.id);
+        const { party, waiting } = find(req);
+        const sse = String(req.get('accept') || '').includes('text/event-stream');
+        if (waiting && sse) {
+            // Surf restarted and this member's host is not back yet: say so, and let the browser try again soon.
+            openStream(res);
+            res.write('retry: 5000\n\nevent: waiting\ndata: {"reason":"restart"}\n\n');
+            return res.end();
+        }
+        if (waiting) return problem(req, res, 503, 'party.waiting', 'Surf restarted. The party comes back when its host does.');
         const member = party && signedIn(req) ? parties.memberOf(party, req.viewer) : null;
         // An EventSource that gets an error status gives up without saying why; tell it once, then close.
         const reason = !party ? 'ended' : !signedIn(req) ? 'signin' : !member ? 'left' : null;
-        if (reason && String(req.get('accept') || '').includes('text/event-stream')) {
+        if (reason && sse) {
             openStream(res);
             res.write('retry: 60000\n\n');
             return endStream(res, reason);
@@ -140,6 +177,7 @@ function createPartyRoutes(ctx) {
         if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to join this party.');
         if (!member) return problem(req, res, 403, 'party.join', 'Open the party page before joining its stream.');
 
+        resume.remember(res, party, req.viewer);
         openStream(res);
         res.setTimeout && res.setTimeout(0);
         parties.attach(party, res, member.key);
@@ -196,11 +234,12 @@ function createPartyRoutes(ctx) {
         noStore(res);
         if (crossSite(req, origin)) return problem(req, res, 403, 'party.cross_site', 'Host controls must come from openvibe.surf itself.');
         if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to control this party.');
-        const party = parties.get(req.params.id);
+        const { party } = find(req);
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         try {
             const next = parties.command(party, req.viewer, req.body || {});
             broadcast(party, 'command', next);
+            resume.remember(res, party, req.viewer);
             return res.json({ ok: true, command: next });
         } catch (err) {
             return fail(req, res, err);
@@ -218,6 +257,8 @@ function createPartyRoutes(ctx) {
             if (isJson(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to leave this party.');
             return res.redirect(303, `/auth/login?next=${encodeURIComponent(`/watch/p/${req.params.id}`)}`);
         }
+        // Leaving gives up the resume ticket too, so a restart never brings this person back.
+        resume.forget(res, req.params.id);
         const party = parties.get(req.params.id);
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         const out = parties.leave(party, req.viewer);
@@ -231,12 +272,13 @@ function createPartyRoutes(ctx) {
         noStore(res);
         if (crossSite(req, origin)) return problem(req, res, 403, 'party.cross_site', 'The chat link is set from openvibe.surf itself.');
         if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to set the chat link.');
-        const party = parties.get(req.params.id);
+        const { party } = find(req);
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         try {
             const chatUrl = parties.setChat(party, req.viewer, body.chat_url == null ? body.url : body.chat_url);
             broadcast(party, 'chat', { chat_url: chatUrl });
+            resume.remember(res, party, req.viewer);
             if (isJson(req)) return res.json({ ok: true, chat_url: chatUrl });
             return res.redirect(303, `/watch/p/${party.id}`);
         } catch (err) {

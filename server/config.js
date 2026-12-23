@@ -66,6 +66,9 @@ function load(env = process.env) {
         // lower the caps (tests do), never raise them; the 30-minute empty TTL is fixed in watch/party.js.
         partyMax: Math.min(200, Math.max(1, int(env.SURF_PARTY_MAX, 200))),
         partyMemberMax: Math.min(50, Math.max(1, int(env.SURF_PARTY_MEMBER_MAX, 50))),
+        // Off unless set (32+ characters): seals each member's resume ticket, so a party comes back after a restart
+        // of at most 10 minutes (watch/resume.js). Nothing is stored by Surf; rotating the key ends every ticket.
+        partyResumeKey: String(env.SURF_PARTY_RESUME_KEY || ''),
 
         oauth: {
             clientId: env.OV_OAUTH_CLIENT_ID || 'surf',

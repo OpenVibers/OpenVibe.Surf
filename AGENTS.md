@@ -14,7 +14,8 @@ OpenVibe.Surf (`https://openvibe.surf`) is one room with three surfs:
   `server/views/index.js`, `server/render/layout.js`; API in `server/http/`; Watch/Ride/Web clients in
   `server/watch/`, `server/ride/`, `server/web/`; auth in `server/auth/`.
 - **No database, no Valkey, no Events.** The only state is the 30 s Watch feed cache, the 60 s Ride
-  cache, the SDK's JWKS cache and the in-memory watch parties. **A restart ends every watch party.**
+  cache, the SDK's JWKS cache and the in-memory watch parties. **A restart ends every watch party**, unless
+  `SURF_PARTY_RESUME_KEY` is set (off by default): then the members' own browsers carry the party through a restart.
 - **Pages:** server-rendered through the OpenVibe Frame (`openvibe-shared/shell`), readable without
   JavaScript; `public/js/surf.js` adds the TV (native HLS, else `/vendor/hls.light.min.js` only when
   needed), the Web form and the home timer. Own CSS in `public/css`; no bundler.
@@ -85,6 +86,11 @@ the pages, sign-in origin rules, discovery/agent twins, contrast and links.
 
 - CommonJS, 4-space indent, single quotes, semicolons; problem+json for API errors; escaped,
   server-rendered HTML. No database and no schema: do not add a migration without a design change.
+- **Party resume (design 2026-12-22):** with `SURF_PARTY_RESUME_KEY` set, each member's browser keeps a sealed
+  (AES-256-GCM) httpOnly, SameSite=Strict `surf_party` cookie scoped to `/watch/p/<id>`. The host's carries the chat
+  link and the last play state. A ticket counts only if it was made before this process started and is used within 10
+  minutes of the start, and only for the same person and party. Leaving deletes it. Surf still stores nothing; never
+  turn this into a file or a database.
 - **Nothing durable may be assumed.** Parties, caches and tokens-in-flight die on restart; a feature
   that needs to survive one belongs in another service, not in Surf's memory.
 - **Never weaken the origin checks** on `/api/v1/web/tasks`, `/web/go` or a party command; they protect
