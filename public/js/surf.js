@@ -65,13 +65,16 @@
             playing: party.getAttribute('data-sf-party-playing') !== '0',
             at: Number(party.getAttribute('data-sf-party-at')) || Date.now(),
         } : null;
-        var applying = false, partEvent = null, programmatic = 0, partyOver = false, partyTries = 0, partyRetry = null, hostAway = false;
+        var applying = false, partEvent = null, programmatic = 0, partyOver = false, partyTries = 0, partyRetry = null;
         // detached: the TV left the document (a Boost navigation); syncGen: bumped by every newer sync, so a seek that
         // waited for a video's metadata never lands after a newer command, another channel or the end of the party.
         var detached = false, syncGen = 0, PARTY_TRIES = 8;
         // With party resume on, Surf asks the page to renew this browser's resume ticket this often (ms), so the ticket
         // says who hosts now and a party nobody is in any more cannot come back after a later restart.
         var resumeEvery = party ? Number(party.getAttribute('data-sf-party-resume')) || 0 : 0, resumeTimer = 0;
+        // hostAway: Surf answered `waiting` (it restarted and the host has not brought the party back yet). The page then
+        // asks again every 5 s without using up PARTY_TRIES, at most PARTY_WAITS times (15 min; Surf says `ended` sooner).
+        var hostAway = false, partyWaits = 0, PARTY_WAITS = 180;
 
         function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
         function link(href, text) { var a = el('a'); a.href = href; a.textContent = text; return a; }
@@ -281,20 +284,24 @@
                 });
             };
             var data = function (e) { try { return JSON.parse(e.data) || null; } catch (err) { return null; } };
-            on('ended', function (e) { var d = data(e); endParty(d && d.reason); });
-            // Surf restarted and the host has not brought the party back yet: wait for them (Surf says `ended` if
-            // they do not come back within its window), without using up the tries kept for an unanswering Surf.
+            var waited = false;   // this stream said `waiting`: Surf is up, so its close is not a failure
             on('waiting', function () {
+                waited = true;
                 hostAway = true;
-                partyTries = 0;
-                say('Surf restarted. Waiting for the host to come back…', true);
+                say('Surf restarted. Waiting for the host to come back…');
             });
+            on('ended', function (e) { var d = data(e); endParty(d && d.reason); });
             on('open', function () {
                 partyTries = 0;
+                if (hostAway) return;   // keep saying who it waits for until Surf sends the party again
                 say(isHost ? 'You are the host: everyone follows your channel, play and seek.' : 'Following the host.');
             });
             on('state', function (e) {
                 var d = data(e); if (!d) return;
+                if (hostAway) {
+                    hostAway = false; partyWaits = 0;
+                    say(d.is_host === true ? 'You are the host: everyone follows your channel, play and seek.' : 'Following the host.');
+                }
                 setRole(d.is_host);
                 syncMembers(d);
                 if (d.chat_url) syncChat(d.chat_url);
@@ -318,7 +325,12 @@
             // page tries again itself, slower each time, and gives up after PARTY_TRIES, so recovery is always bounded.
             on('error', function () {
                 stopTransport();
-                if (hostAway) { hostAway = false; partyRetry = setTimeout(connectParty, 5000); return; }
+                if (waited) {
+                    partyWaits += 1;
+                    if (partyWaits > PARTY_WAITS) { say('The host has not come back. Reload the page to try again.', true); return; }
+                    partyRetry = setTimeout(connectParty, 5000);
+                    return;
+                }
                 partyTries += 1;
                 if (partyTries > PARTY_TRIES) { say('The party is not answering. Reload the page to try again.', true); return; }
                 say('Reconnecting to the party…', true);

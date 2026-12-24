@@ -30,6 +30,11 @@ What changed in OpenVibe.Surf, newest first. Each site also publishes its patch 
   its guide does not have is shown as unavailable (with "Catch up") instead of playing another clip at the host's
   position. After `ended`, the next step stays on screen and no late answer, guide tap or queued seek changes it.
   Every stream error counts toward the same 8 retries, and a TV that leaves the page stops its stream and timers.
+- **The page understands `waiting`** (plan 224, the page half of a restart that the host has not come back from yet):
+  a stream that says `waiting` keeps the party bar on "Surf restarted. Waiting for the host to come back…" and asks
+  again every 5 s, without using up the 8 retries kept for a Surf that does not answer. It stops after 15 minutes,
+  and the first `state` from Surf means the party is back. Surf itself does not send `waiting` yet, so nothing
+  changes on its own.
 
 ## Unreleased — one Computer
 
