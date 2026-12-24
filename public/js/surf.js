@@ -69,6 +69,9 @@
         // detached: the TV left the document (a Boost navigation); syncGen: bumped by every newer sync, so a seek that
         // waited for a video's metadata never lands after a newer command, another channel or the end of the party.
         var detached = false, syncGen = 0, PARTY_TRIES = 8;
+        // hostAway: Surf answered `waiting` (it restarted and the host has not brought the party back yet). The page then
+        // asks again every 5 s without using up PARTY_TRIES, at most PARTY_WAITS times (15 min; Surf says `ended` sooner).
+        var hostAway = false, partyWaits = 0, PARTY_WAITS = 180;
 
         function el(tag, cls) { var e = document.createElement(tag); if (cls) e.className = cls; return e; }
         function link(href, text) { var a = el('a'); a.href = href; a.textContent = text; return a; }
@@ -269,13 +272,24 @@
                 });
             };
             var data = function (e) { try { return JSON.parse(e.data) || null; } catch (err) { return null; } };
+            var waited = false;   // this stream said `waiting`: Surf is up, so its close is not a failure
+            on('waiting', function () {
+                waited = true;
+                hostAway = true;
+                say('Surf restarted. Waiting for the host to come back…');
+            });
             on('ended', function (e) { var d = data(e); endParty(d && d.reason); });
             on('open', function () {
                 partyTries = 0;
+                if (hostAway) return;   // keep saying who it waits for until Surf sends the party again
                 say(isHost ? 'You are the host: everyone follows your channel, play and seek.' : 'Following the host.');
             });
             on('state', function (e) {
                 var d = data(e); if (!d) return;
+                if (hostAway) {
+                    hostAway = false; partyWaits = 0;
+                    say(d.is_host === true ? 'You are the host: everyone follows your channel, play and seek.' : 'Following the host.');
+                }
                 setRole(d.is_host);
                 syncMembers(d);
                 if (d.chat_url) syncChat(d.chat_url);
@@ -299,6 +313,12 @@
             // page tries again itself, slower each time, and gives up after PARTY_TRIES, so recovery is always bounded.
             on('error', function () {
                 stopTransport();
+                if (waited) {
+                    partyWaits += 1;
+                    if (partyWaits > PARTY_WAITS) { say('The host has not come back. Reload the page to try again.', true); return; }
+                    partyRetry = setTimeout(connectParty, 5000);
+                    return;
+                }
                 partyTries += 1;
                 if (partyTries > PARTY_TRIES) { say('The party is not answering. Reload the page to try again.', true); return; }
                 say('Reconnecting to the party…', true);
