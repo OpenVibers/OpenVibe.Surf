@@ -30,7 +30,7 @@ const MIN = 60_000;
     const fresh = () => {
         t.ctx.soon.clear();
         t.ctx.feed.clear();
-        today.status = 200; today.delay = 0; today.raw = null;
+        today.status = 200; today.delay = 0; today.raw = null; today.likeToday = false;
         today.events = [
             ev('tev_dee', { starts_at: at(25 * MIN) }),
             ev('tev_eve', { starts_at: at(3 * 60 * MIN) }),
@@ -59,7 +59,7 @@ const MIN = 60_000;
         assert.deepStrictEqual(dee, { key: 'soon:tev_dee', kind: 'soon', title: 'Show tev_dee', channel: { username: 'dee' }, starts_at: today.events[0].starts_at, page: 'https://openvibe.today/e/tev_dee', why: 'Starts in 25 min' });
         assert.ok(!r.text.includes('usr_') && !r.text.includes('private notes') && !r.text.includes('example.com'), 'no owner, description or foreign link leaves Surf');
         const q = t.upstreams.lastFor('/api/v1/events').query;
-        assert.strictEqual(q.limit, '50');
+        assert.strictEqual(q.limit, '100');
         assert.strictEqual(Date.parse(q.to) - Date.parse(q.from), 24 * 60 * MIN + 15 * MIN);
     });
 
@@ -120,6 +120,39 @@ const MIN = 60_000;
         fresh();
         assert.ok(!(await t.get('/watch?topic=clips')).text.includes('id="sf-soon"'));
         assert.ok((await t.get('/watch?topic=live')).text.includes('id="sf-soon"'));
+    });
+
+    // Today's list is every public row, soonest first, at most `limit`: the streams live now (started hours ago), the
+    // holidays of 25 countries and other imports come before an evening stream. Christmas fills a page on its own.
+    const crowd = () => [
+        ...Array.from({ length: 6 }, (_, i) => ev(`tev_on${i}`, { owner_subject: 'sys:live', status: 'live', starts_at: at(-(3 * 60 + i) * MIN) })),
+        ...Array.from({ length: 140 }, (_, i) => ev(`tev_hol${String(i).padStart(3, '0')}`, { owner_subject: 'sys:holidays', kind: 'holiday', channel: null, starts_at: at((60 + i) * MIN) })),
+    ];
+
+    await check('a stream after a full page of Today rows is still listed (the next page is read)', async () => {
+        fresh();
+        today.likeToday = true;
+        today.events = [...crowd(), ev('tev_zed', { starts_at: at(5 * 60 * MIN) })];
+        const r = await t.get('/api/v1/watch/soon');
+        assert.strictEqual(r.status, 200, r.text);
+        assert.deepStrictEqual(r.json().items.map((i) => i.key), ['soon:tev_zed'], 'the evening stream behind the holidays');
+        const page = await t.get('/watch');
+        assert.ok(page.text.includes('href="https://openvibe.today/e/tev_zed"'), 'on the page too');
+        assert.ok(!page.text.includes('id="sf-soon-none"'), 'not "nothing is on the schedule"');
+    });
+
+    await check('a schedule Today cannot page to its end is unavailable, not an empty day', async () => {
+        fresh();
+        today.likeToday = true;
+        // More live rows than any page holds: every page is the same live rows, so the reading never gets past them.
+        today.events = [...Array.from({ length: 220 }, (_, i) => ev(`tev_on${String(i).padStart(3, '0')}`, { status: 'live', starts_at: at(-(60 + i) * MIN) })),
+            ev('tev_zed', { starts_at: at(2 * 60 * MIN) })];
+        const before = t.upstreams.state.counts.today;
+        const r = await t.get('/api/v1/watch/soon');
+        assert.deepStrictEqual(r.json(), { status: 'unavailable', items: [] });
+        assert.strictEqual(r.headers.get('cache-control'), 'no-store');
+        assert.ok(t.upstreams.state.counts.today - before <= 5, 'a bounded number of pages');
+        assert.ok((await t.get('/watch')).text.includes('id="sf-soon-off"'));
     });
 
     await check('two readers at once share one Today call', async () => {

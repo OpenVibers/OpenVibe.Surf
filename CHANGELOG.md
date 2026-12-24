@@ -16,7 +16,9 @@ What changed in OpenVibe.Surf, newest first. Each site also publishes its patch 
   Only scheduled public streams: cancelled, live, done and followers-only events are left out, and a channel on now
   is not also listed as starting soon. Nothing in it plays: it sits apart from the guide and links to the Today page,
   where Remind me lives. A Today that does not answer shows "The schedule is not available right now", never an empty
-  day. Off, Today is never asked.
+  day. Off, Today is never asked. Today's list is every public row soonest first (live streams, the holidays of every
+  imported country, then the streams), so Surf reads it page by page (100 rows, at most 5 pages, one 2 s deadline);
+  a schedule it cannot read to the end that holds no stream is "not available", not "nothing is on".
 
 ## Unreleased — watch parties through reconnects
 

@@ -3,7 +3,13 @@
 /**
  * Starting soon: the streams OpenVibe.Today has on its public schedule for the next day, beside the Watch guide.
  *
- *   GET {OV_TODAY_INTERNAL_URL}/api/v1/events?from=&to=&limit=50   → { events: [...] }  (public, not cancelled)
+ *   GET {OV_TODAY_INTERNAL_URL}/api/v1/events?from=&to=&limit=100  → { events: [...] }  (public, not cancelled)
+ *
+ * Today's list is every public row, soonest first: every stream that is live now (however long ago it started), the
+ * holidays of every imported country, plans, quests and events, then the streams. One page can be full before the
+ * first scheduled stream, so a full page is followed by the next one (from the last start on, the same rows dropped by
+ * id), all within one deadline. A schedule not read to its end is never "nothing scheduled": what was read is the
+ * soonest part and is shown; when it holds no stream the schedule is `unavailable`.
  *
  * Today is the one schedule for the network, so Surf keeps nothing of its own: an entry is a Today event of kind
  * `stream` whose status is still `scheduled`. Cancelled, live and done events are left out (a stream that went live
@@ -17,6 +23,8 @@ const LATE_MS = 15 * 60_000;      // a stream a little late still shows, as "Due
 const AHEAD_MS = 24 * 60 * 60_000;
 const MAX = 8;
 const CACHE_MS = 60_000;
+const PAGE = 100;                 // Today's documented largest page
+const PAGES = 5;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CHANNEL = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -36,21 +44,36 @@ function startsIn(ms) {
 function createSoon({ config, fetchImpl = globalThis.fetch, log = console, now = () => Date.now() }) {
     const on = config.watchSoon === true;
     const timeout = config.watchSourceTimeoutMs || 2000;
-    let cached = null;      // { at, events }
+    let cached = null;      // { at, got: { events, complete } }
     let inflight = null;    // one Today call at a time; a second reader waits for the same answer
 
+    /** The window's rows: { events, complete }. complete false: Today has more than PAGES pages, or does not move on. */
     async function load() {
         const t = now();
-        const q = new URLSearchParams({ from: new Date(t - LATE_MS).toISOString(), to: new Date(t + AHEAD_MS).toISOString(), limit: '50' });
-        const res = await fetchImpl(`${config.todayInternalUrl}/api/v1/events?${q}`, {
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(timeout),
-        });
-        if (!res.ok) throw new Error(`OpenVibe.Today answered ${res.status}`);
-        let data = null;
-        try { data = await res.json(); } catch { data = null; }
-        if (!data || !Array.isArray(data.events)) throw new Error('OpenVibe.Today answered without a list');
-        return data.events;
+        const to = new Date(t + AHEAD_MS).toISOString();
+        const signal = AbortSignal.timeout(timeout);   // one deadline for every page
+        const seen = new Map();
+        let from = new Date(t - LATE_MS).toISOString();
+        for (let n = 0; n < PAGES; n++) {
+            const q = new URLSearchParams({ from, to, limit: String(PAGE) });
+            const res = await fetchImpl(`${config.todayInternalUrl}/api/v1/events?${q}`, { headers: { Accept: 'application/json' }, signal });
+            if (!res.ok) throw new Error(`OpenVibe.Today answered ${res.status}`);
+            let data = null;
+            try { data = await res.json(); } catch { data = null; }
+            if (!data || !Array.isArray(data.events)) throw new Error('OpenVibe.Today answered without a list');
+            let last = null;
+            for (const e of data.events) {
+                if (!e || typeof e !== 'object') continue;
+                if (typeof e.id === 'string' && !seen.has(e.id)) seen.set(e.id, e);
+                const at = Date.parse(String(e.starts_at || ''));
+                if (Number.isFinite(at) && (last == null || at > last)) last = at;
+            }
+            if (data.events.length < PAGE) return { events: [...seen.values()], complete: true };
+            // The next page starts at the last start on this one; a page that does not get past `from` is the end.
+            if (last == null || last <= Date.parse(from)) break;
+            from = new Date(last).toISOString();
+        }
+        return { events: [...seen.values()], complete: false };
     }
 
     function shape(events, t) {
@@ -80,18 +103,21 @@ function createSoon({ config, fetchImpl = globalThis.fetch, log = console, now =
      */
     async function list() {
         if (!on) return null;
-        let events = cached && now() - cached.at < CACHE_MS ? cached.events : null;
-        if (!events) {
+        let got = cached && now() - cached.at < CACHE_MS ? cached.got : null;
+        if (!got) {
             if (!inflight) {
-                inflight = load().then((ev) => { cached = { at: now(), events: ev }; return ev; })
+                inflight = load().then((g) => { cached = { at: now(), got: g }; return g; })
                     .finally(() => { inflight = null; });
             }
-            try { events = await inflight; } catch (err) {
+            try { got = await inflight; } catch (err) {
                 log.warn('[OpenVibe.Surf] Today schedule failed:', (err && err.message) || err);
                 return { status: 'unavailable', items: [] };
             }
         }
-        return { status: 'ok', items: shape(events, now()) };
+        const items = shape(got.events, now());
+        // A schedule read only in part is not an empty day.
+        if (!got.complete && !items.length) return { status: 'unavailable', items: [] };
+        return { status: 'ok', items };
     }
 
     return { list, on, clear() { cached = null; } };
