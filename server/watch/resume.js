@@ -10,7 +10,8 @@
  * it was made before this process started, at most TICKET_FRESH_MS before it, and is used within RESUME_WINDOW_MS of
  * the start: it brings a party back after a brief restart, and never revives one that ended while Surf was running,
  * nor one whose window passed in an earlier restart (nobody renewed its tickets since). Leaving deletes the ticket, so
- * a share given up is not resumed.
+ * a share given up is not resumed; and since a person's other devices may still hold one, leaving within the window
+ * also revokes this person's tickets for that party in this process (memory only, gone with the window).
  */
 const crypto = require('crypto');
 const { personOf, ID_RE } = require('./party');
@@ -22,6 +23,8 @@ const REFRESH_MS = 2 * 60 * 1000;
 const TICKET_FRESH_MS = RESUME_WINDOW_MS + REFRESH_MS;
 const TICKET_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 const AAD = Buffer.from('openvibe.surf party resume v1');
+// Leaves remembered during the window. Past this many, no ticket counts any more (resume is off, never wrong).
+const MAX_REVOKED = 20000;
 
 function createResume({ key = '', now = () => Date.now(), secure = true } = {}) {
     const secret = String(key || '');
@@ -30,6 +33,10 @@ function createResume({ key = '', now = () => Date.now(), secure = true } = {}) 
     const bootAt = now();
     const pathOf = (id) => `/watch/p/${id}`;
     const keyOf = (viewer) => { try { return personOf(viewer).key; } catch { return null; } };
+    const within = () => now() - bootAt <= RESUME_WINDOW_MS;
+    // `<party id> <person key>` of everyone who left a party since this process started (only while tickets count).
+    let revoked = new Set();
+    let overflow = false;
 
     function seal(value) {
         const iv = crypto.randomBytes(12);
@@ -69,19 +76,31 @@ function createResume({ key = '', now = () => Date.now(), secure = true } = {}) 
         if (enabled && ID_RE.test(String(id))) res.clearCookie(COOKIE, { path: pathOf(id), httpOnly: true, sameSite: 'strict', secure });
     }
 
+    /**
+     * This person left party `id` here: no ticket of theirs for it (on any device) brings them back into it again. Only
+     * needed while tickets count; after the window the memory is let go.
+     */
+    function revoke(id, viewer) {
+        const k = keyOf(viewer);
+        if (!enabled || !k || !ID_RE.test(String(id))) return;
+        if (!within()) { revoked = new Set(); return; }
+        if (revoked.size >= MAX_REVOKED) { overflow = true; return; }
+        revoked.add(`${id} ${k}`);
+    }
+
     /** This person's ticket for party `id`, when it may still bring them back after the restart; else null. */
     function read(req, id, viewer) {
-        if (!enabled) return null;
-        const t = now();
-        if (t - bootAt > RESUME_WINDOW_MS) return null;
+        if (!enabled || overflow) return null;
+        if (!within()) { if (revoked.size) revoked = new Set(); return null; }
         const raw = req.cookies && req.cookies[COOKIE];
         const ticket = raw ? unseal(raw) : null;
         if (!ticket || ticket.v !== 1 || ticket.p !== String(id) || !ticket.k || ticket.k !== keyOf(viewer)) return null;
+        if (revoked.has(`${ticket.p} ${ticket.k}`)) return null;
         if (typeof ticket.iat !== 'number' || ticket.iat >= bootAt || bootAt - ticket.iat > TICKET_FRESH_MS) return null;
         return ticket;
     }
 
-    return { enabled, bootAt, refreshMs: enabled ? REFRESH_MS : 0, remember, forget, read };
+    return { enabled, bootAt, refreshMs: enabled ? REFRESH_MS : 0, remember, forget, revoke, read };
 }
 
-module.exports = { createResume, COOKIE, RESUME_WINDOW_MS, REFRESH_MS, TICKET_FRESH_MS, TICKET_MAX_AGE_MS };
+module.exports = { createResume, COOKIE, MAX_REVOKED, RESUME_WINDOW_MS, REFRESH_MS, TICKET_FRESH_MS, TICKET_MAX_AGE_MS };

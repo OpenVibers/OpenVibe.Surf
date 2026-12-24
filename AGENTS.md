@@ -91,7 +91,8 @@ the pages, sign-in origin rules, discovery/agent twins, contrast and links.
   link and the last play state. The party page renews it every 2 minutes and when it becomes host
   (`POST /watch/p/<id>/ticket`). A ticket counts only if it was made before this process started, at most 12 minutes
   before it, is used within 10 minutes of the start, and only for the same person and party; a later host's ticket
-  outranks an earlier host's. Leaving deletes it. Surf still stores nothing; never
+  outranks an earlier host's. Leaving deletes it, and within the window also voids that person's tickets for the party
+  on their other devices (in memory). A full Surf or party is answered 429, never as `ended`. Surf still stores nothing; never
   turn this into a file or a database.
 - **Nothing durable may be assumed.** Parties, caches and tokens-in-flight die on restart; a feature
   that needs to survive one belongs in another service, not in Surf's memory.

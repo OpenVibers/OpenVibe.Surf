@@ -11,6 +11,9 @@ What changed in OpenVibe.Surf, newest first. Each site also publishes its patch 
   ran brings nothing back. The page renews its cookie every 2 minutes and when it becomes host, so a host promoted
   before the restart brings the party back, a later host outranks one who left on another device, and a party whose
   window passed in an earlier restart stays ended. Surf still stores nothing.
+- **Leaving after a restart sticks:** within the window, someone who left is not brought back by the ticket on another
+  device; a renewal that comes before the stream brings its person back instead of deleting the ticket; and a full
+  Surf or party answers 429, so the page tries again instead of saying the party ended.
 
 ## Unreleased — TV mode
 

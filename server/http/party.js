@@ -60,7 +60,8 @@ function createPartyRoutes(ctx) {
 
     /**
      * The party at :id. After a restart a resume ticket brings it back (the host's) or brings this member back into
-     * it; `waiting` is a member whose host has not come back yet.
+     * it; `waiting` is a member whose host has not come back yet. `error` is a PartyError on the way back (Surf or the
+     * party is full): it is answered as such, never as a party that ended or a member who left.
      */
     function find(req) {
         const party = parties.get(req.params.id);
@@ -81,6 +82,7 @@ function createPartyRoutes(ctx) {
             const back = parties.restore(ticket);
             return { party: back, waiting: !back };
         } catch (err) {
+            if (err instanceof PartyError) return { party, error: err };
             log.warn('[OpenVibe.Surf] watch party resume failed:', (err && err.message) || err);
             return { party };
         }
@@ -128,7 +130,8 @@ function createPartyRoutes(ctx) {
     // ── The party page (joining happens here; the SSE stream only serves members) ──
     r.get('/watch/p/:id', async (req, res) => {
         noStore(res);
-        const { party, waiting } = find(req);
+        const { party, waiting, error } = find(req);
+        if (error) return res.status(error.status).type('text/plain').send(error.message);
         if (waiting) return send(res.set('Retry-After', '30'), 503, views.notFound({ party: true, waiting: true }), { viewer: req.viewer });
         if (!party) return send(res, 404, views.notFound({ party: true }), { viewer: req.viewer });
         if (!signedIn(req)) {
@@ -163,7 +166,9 @@ function createPartyRoutes(ctx) {
     // ── SSE: one initial state, then host commands and membership changes ──
     r.get('/watch/p/:id/events', (req, res) => {
         noStore(res);
-        const { party, waiting } = find(req);
+        const { party, waiting, error } = find(req);
+        // A full Surf or party: an error status, so the page tries again (an `ended` would stop it for good).
+        if (error) return fail(req, res, error);
         const sse = String(req.get('accept') || '').includes('text/event-stream');
         if (waiting && sse) {
             // Surf restarted and this member's host is not back yet: say so, and let the browser try again soon.
@@ -241,7 +246,8 @@ function createPartyRoutes(ctx) {
         noStore(res);
         if (crossSite(req, origin)) return problem(req, res, 403, 'party.cross_site', 'Host controls must come from openvibe.surf itself.');
         if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to control this party.');
-        const { party } = find(req);
+        const { party, error } = find(req);
+        if (error) return fail(req, res, error);
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         try {
             const next = parties.command(party, req.viewer, req.body || {});
@@ -264,8 +270,10 @@ function createPartyRoutes(ctx) {
             if (isJson(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to leave this party.');
             return res.redirect(303, `/auth/login?next=${encodeURIComponent(`/watch/p/${req.params.id}`)}`);
         }
-        // Leaving gives up the resume ticket too, so a restart never brings this person back.
+        // Leaving gives up the resume ticket too, so a restart never brings this person back; and the tickets on their
+        // other devices no longer count in this process, whether the party is back yet or not.
         resume.forget(res, req.params.id);
+        resume.revoke(req.params.id, req.viewer);
         const party = parties.get(req.params.id);
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         const out = parties.leave(party, req.viewer);
@@ -281,7 +289,9 @@ function createPartyRoutes(ctx) {
         if (crossSite(req, origin)) return problem(req, res, 403, 'party.cross_site', 'A party ticket is renewed from openvibe.surf itself.');
         if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to watch together.');
         if (!resume.enabled) return problem(req, res, 404, 'party.resume_off', 'Watch parties do not come back after a restart here.');
-        const party = parties.get(req.params.id);
+        // The same lookup as the stream's: a ticket that still counts brings its person back here too, never deleted.
+        const { party, error } = find(req);
+        if (error) return fail(req, res, error);
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         if (!parties.memberOf(party, req.viewer)) {
             // This person left (perhaps on another device): their ticket goes too. A party not back yet keeps them.
@@ -297,7 +307,8 @@ function createPartyRoutes(ctx) {
         noStore(res);
         if (crossSite(req, origin)) return problem(req, res, 403, 'party.cross_site', 'The chat link is set from openvibe.surf itself.');
         if (!signedIn(req)) return problem(req, res, 401, 'party.signin', 'Sign in at openvibe.surf to set the chat link.');
-        const { party } = find(req);
+        const { party, error } = find(req);
+        if (error) return fail(req, res, error);
         if (!party) return problem(req, res, 404, 'party.not_found', 'That watch party has ended.');
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         try {
