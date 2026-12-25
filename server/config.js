@@ -48,6 +48,10 @@ function load(env = process.env) {
         gamesPublicUrl: trim(env.SURF_GAMES_PUBLIC_URL || 'https://openvibe.games'),
         actorInternalUrl: trim(env.OV_ACTOR_INTERNAL_URL || 'http://127.0.0.1:4950'),
         actorPublicUrl: trim(env.SURF_ACTOR_PUBLIC_URL || 'https://openvibe.actor'),
+        // OpenVibe.Today: the public schedule behind Watch's "Starting soon". Off unless SURF_WATCH_SOON=1.
+        todayInternalUrl: trim(env.OV_TODAY_INTERNAL_URL || 'http://127.0.0.1:5100'),
+        todayPublicUrl: trim(env.SURF_TODAY_PUBLIC_URL || 'https://openvibe.today'),
+        watchSoon: env.SURF_WATCH_SOON === '1',
 
         // Watch: the merged feed is cached 30 s; each Live source gets 2 s before it is left out.
         watchCacheMs: Math.max(0, int(env.SURF_WATCH_CACHE_MS, 30_000)),

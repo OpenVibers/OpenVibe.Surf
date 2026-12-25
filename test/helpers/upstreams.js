@@ -1,7 +1,10 @@
 'use strict';
 /**
- * In-process stand-ins for OpenVibe.Live, OpenVibe.Games and OpenVibe.Actor, on one HTTP server. The boot helper
- * points OV_LIVE_INTERNAL_URL, OV_GAMES_INTERNAL_URL and OV_ACTOR_INTERNAL_URL at it.
+ * In-process stand-ins for OpenVibe.Live, OpenVibe.Games, OpenVibe.Actor and OpenVibe.Today's public schedule, on one
+ * HTTP server. The boot helper points OV_LIVE_INTERNAL_URL, OV_GAMES_INTERNAL_URL, OV_ACTOR_INTERNAL_URL and
+ * OV_TODAY_INTERNAL_URL at it. state.today.events is answered as it is (no filtering), state.today.status /
+ * .delay / .raw make it fail, stall or answer without a list. With state.today.likeToday the list is answered as
+ * Today's listPublic does: public and not cancelled, in [from, to] or still live, soonest first, at most `limit`.
  *
  * A test changes state.fail.<source> (an HTTP status) or state.delay.<source> (ms), state.gamesNotFound, or
  * state.actor.status, and reads state.requests / state.counts to see what the app called.
@@ -71,8 +74,9 @@ async function startUpstreams() {
         fail: { streams: null, clips: null, moments: null },
         delay: { streams: 0, clips: 0, moments: 0 },
         actor: { status: 201, id: 'tsk_01J8SURFEXAMPLE00000000', problem: null, task: null, events: [], handoffs: [], still: null, stillType: 'image/jpeg', stillStatus: 200 },
+        today: { events: [], status: 200, delay: 0, raw: null, likeToday: false },
         requests: [],
-        counts: { streams: 0, clips: 0, moments: 0, maps: 0, map: 0, actor: 0 },
+        counts: { streams: 0, clips: 0, moments: 0, maps: 0, map: 0, actor: 0, today: 0 },
     };
 
     const srv = await listen(async (req, raw, json, res) => {
@@ -87,6 +91,22 @@ async function startUpstreams() {
             return true;
         };
 
+        if (p === '/api/v1/events' && req.method === 'GET') {
+            state.counts.today++;
+            if (state.today.delay) await new Promise((r) => setTimeout(r, state.today.delay));
+            if (state.today.raw != null) { res.writeHead(state.today.status, { 'Content-Type': 'application/json' }); return res.end(state.today.raw); }
+            let events = state.today.events;
+            if (state.today.likeToday) {
+                const from = Date.parse(url.searchParams.get('from'));
+                const to = Date.parse(url.searchParams.get('to'));
+                const limit = Math.min(200, Math.max(1, Number.parseInt(url.searchParams.get('limit'), 10) || 50));
+                events = events.filter((e) => e.visibility === 'public' && e.status !== 'cancelled'
+                    && ((Date.parse(e.starts_at) >= from && Date.parse(e.starts_at) <= to) || (e.status === 'live' && Date.parse(e.starts_at) <= to)))
+                    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+                    .slice(0, limit);
+            }
+            return json(state.today.status, state.today.status === 200 ? { from: url.searchParams.get('from'), to: url.searchParams.get('to'), count: events.length, events } : { code: 'today.unavailable' });
+        }
         if (p === '/api/streams') {
             state.counts.streams++;
             if (state.delay.streams) await new Promise((r) => setTimeout(r, state.delay.streams));

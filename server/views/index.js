@@ -7,7 +7,7 @@
  *   home({ feed })                  the front door: the run motif, three tiles under one Start, scenes, questions
  *   ride({ maps, games })           every map as a card, and the first one to play
  *   map({ id, map, top, games })    one map: tier, stages, author, the game, its fastest runs
- *   watch({ feed, topic })          the TV: what is on now, the guide (up next), topics
+ *   watch({ feed, topic, soon })    the TV: what is on now, the guide (up next), topics, starting soon (Today)
  *   web({ me, query })              Surf with Vibe: ask, and an agent browses for you on a private desk
  *   developers()                    the API
  *   notFound()
@@ -230,7 +230,24 @@ function tvBlock({ feed = null, selectedKey = null, empty = null } = {}) {
 ${feed && feed.next ? `<a class="sf-more" id="sf-watch-next" href="/watch?topic=${esc(feed.topic || 'all')}&amp;cursor=${esc(feed.next)}">More${kit.icon('chevron')}</a>` : ''}</aside></div>`;
 }
 
-function watch({ feed = null, topic = 'all' } = {}) {
+/**
+ * Starting soon, from OpenVibe.Today: streams on the public schedule, under the TV and apart from the guide, so the
+ * channel keys never land on one (nothing here plays yet). Each links to its Today page. A schedule Today could not
+ * give says so, and one read only in part ('partial') says that beside what was read; neither is ever shown as an
+ * empty day. `soon` null (the switch off) draws nothing.
+ */
+function soonBlock(soon) {
+    if (!soon) return '';
+    const head = `<h2 id="sf-soon-h">Starting soon</h2>`;
+    if (soon.status !== 'ok' && soon.status !== 'partial') return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<p class="sf-note" id="sf-soon-off">The schedule is not available right now. Try again in a moment.</p></section>`;
+    const items = Array.isArray(soon.items) ? soon.items : [];
+    if (!items.length) return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<p class="sf-fine" id="sf-soon-none">Nothing is on the schedule for the next day.</p></section>`;
+    const rows = items.map((it) => `<li class="sf-soon-row" id="sf-soon-${esc(idSafe(it.key))}"><a href="${esc(it.page)}"><span class="sf-pill">Soon</span><span class="sf-ch-body"><b>${esc(it.title)}</b><small>@${esc(it.channel.username)} · <time datetime="${esc(it.starts_at)}">${esc(it.why)}</time></small></span></a></li>`).join('');
+    const part = soon.status === 'partial' ? '<p class="sf-note" id="sf-soon-partial">Only the start of the schedule could be read; more may be on it.</p>' : '';
+    return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}${part}<ul class="sf-soon-list">${rows}</ul><p class="sf-fine">From the OpenVibe.Today schedule. Open one to get a reminder.</p></section>`;
+}
+
+function watch({ feed = null, topic = 'all', soon = null } = {}) {
     const items = feed && Array.isArray(feed.items) ? feed.items : [];
     const tabs = [['all', 'All'], ['live', 'Live'], ['clips', 'Clips'], ['moments', 'AI moments']].map(([id, label]) =>
         `<a class="sf-topic" href="/watch?topic=${id}"${id === topic ? ' aria-current="page"' : ''}>${label}</a>`).join('');
@@ -240,6 +257,7 @@ function watch({ feed = null, topic = 'all' } = {}) {
 <form class="sf-party-start" method="post" action="/watch/party"><button class="ovk-btn ovk-btn--quiet ovk-btn--small" type="submit">${kit.icon('play')}Watch together</button></form></div></header>
 ${missing.length ? `<p class="sf-note" id="sf-sources">Some of OpenVibe.Live did not answer (${esc(missing.join(', '))}); the rest is here.</p>` : ''}
 ${tvBlock({ feed })}
+${soonBlock(soon)}
 </div>`;
     return layout({ title: 'Watch', description: 'Lean-back channel surfing over OpenVibe.Live: who is live, clips and the week\'s AI moments in one feed.', path: '/watch', body, active: '/watch' });
 }
