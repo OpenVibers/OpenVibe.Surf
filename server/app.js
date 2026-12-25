@@ -31,6 +31,7 @@ const configLib = require('./config');
 const { createKeyStore } = require('./auth/keys');
 const { createSso } = require('./auth/sso');
 const { createWatchFeed } = require('./watch/feed');
+const { createSoon } = require('./watch/soon');
 const { createParties } = require('./watch/party');
 const { createResume } = require('./watch/resume');
 const { createRide } = require('./ride/games');
@@ -58,11 +59,12 @@ function createApp(opts = {}) {
     const keys = createKeyStore({ config, fetchImpl, log });
     const sso = createSso({ config, keys, fetchImpl, log, now });
     const feed = createWatchFeed({ config, fetchImpl, log, now });
+    const soon = createSoon({ config, fetchImpl, log, now });
     const parties = createParties({ now, maxParties: config.partyMax, maxMembers: config.partyMemberMax });
     const ride = createRide({ config, fetchImpl, log, now });
     const web = createWeb({ config, fetchImpl, log });
     const resume = createResume({ key: config.partyResumeKey, now, secure: config.cookies.secure });
-    const ctx = { config, keys, sso, feed, parties, resume, ride, web, log };
+    const ctx = { config, keys, sso, feed, soon, parties, resume, ride, web, log };
     // Empty parties are dropped lazily on every read; this also frees them when nobody is asking. It never keeps
     // the process alive (unref) and is only memory, like the Map itself.
     const partySweep = setInterval(() => parties.sweep(), 60_000);

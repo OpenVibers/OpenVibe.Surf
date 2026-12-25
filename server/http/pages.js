@@ -21,6 +21,7 @@ const { send } = require('../render/layout');
 const { ACCESS_COOKIE } = require('../auth/sso');
 const express = require('express');
 const { ownOrigin } = require('./api');
+const { without: withoutLive } = require('../watch/soon');
 
 const TOPICS = new Set(['all', 'live', 'clips', 'moments']);
 
@@ -40,7 +41,7 @@ function meOf(viewer) {
 }
 
 function createPageRoutes(ctx) {
-    const { feed, ride, web, log, config } = ctx;
+    const { feed, soon, ride, web, log, config } = ctx;
     const r = asyncRouter();
     // An upstream never throws in a page: a failure degrades to the page without its data.
     const safe = (fn) => Promise.resolve().then(fn).catch((err) => {
@@ -82,6 +83,8 @@ function createPageRoutes(ctx) {
 
     r.get('/watch', async (req, res) => {
         const topic = TOPICS.has(String(req.query.topic || '')) ? String(req.query.topic) : 'all';
+        // Starting soon sits under the TV on the first page of All and Live, asked of Today beside the Live feed.
+        const soonP = soon && (topic === 'all' || topic === 'live') && !req.query.cursor ? soon.list() : null;
         let out = null;
         try {
             out = await feed.feed(topic, req.query.cursor || null);
@@ -93,7 +96,13 @@ function createPageRoutes(ctx) {
                 log.warn('[OpenVibe.Surf] watch page failed:', (err && err.message) || err);
             }
         }
-        return page(res, 200, views.watch({ feed: out, topic }), req.viewer);
+        // A channel that is on now is not also starting soon.
+        // A schedule read only in part stays partial, so taking its last entry out is "not available", never empty.
+        let upcoming = soonP ? await soonP : null;
+        if (upcoming && out && Array.isArray(out.items)) {
+            upcoming = withoutLive(upcoming, new Set(out.items.filter((it) => it.kind === 'live').map((it) => it.channel && it.channel.username)));
+        }
+        return page(res, 200, views.watch({ feed: out, topic, soon: upcoming }), req.viewer);
     });
 
     r.get('/web', (req, res) => page(res, 200, views.web({ me: meOf(req.viewer), query: typeof req.query.q === 'string' ? req.query.q.slice(0, 500) : '' }), req.viewer));

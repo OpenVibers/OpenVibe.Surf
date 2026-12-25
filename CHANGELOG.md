@@ -22,6 +22,18 @@ What changed in OpenVibe.Surf, newest first. Each site also publishes its patch 
   dialog or goes back a page, and the text is larger. `?tv=0` ends it. A browser that never opted in, on a phone or
   a desktop, loads and shows nothing new.
 
+## Unreleased — Starting soon, from Today (off by default)
+
+- **Watch shows what starts soon** (plan 225): with `SURF_WATCH_SOON=1`, `/watch` (All and Live) lists the streams on
+  OpenVibe.Today's public schedule for the next day under the TV, and `GET /api/v1/watch/soon` gives the same list.
+  Only scheduled public streams: cancelled, live, done and followers-only events are left out, and a channel on now
+  is not also listed as starting soon. Nothing in it plays: it sits apart from the guide and links to the Today page,
+  where Remind me lives. A Today that does not answer shows "The schedule is not available right now", never an empty
+  day. Off, Today is never asked. Today's list is every public row soonest first (live streams, the holidays of every
+  imported country, then the streams), so Surf reads it page by page (100 rows, at most 5 pages, one 2 s deadline);
+  a schedule it cannot read to the end is `partial` (what was read, with a note that more may be on it) and, when no
+  stream of it is left, also after the page takes out the channels live now, "not available", not "nothing is on".
+
 ## Unreleased — watch parties through reconnects
 
 - **A reconnect keeps the party; an ended party says so** (plan 224): a reconnecting stream gets the host, members,
