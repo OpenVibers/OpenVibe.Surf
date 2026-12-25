@@ -46,7 +46,7 @@ function createApi(ctx) {
     r.get('/v1/watch/soon', async (req, res) => {
         const out = soon ? await soon.list() : null;
         if (!out) return problem(req, res, 404, 'watch.soon_off', 'Starting soon is not switched on here.');
-        res.set('Cache-Control', out.status === 'ok' ? 'public, max-age=60' : 'no-store');
+        res.set('Cache-Control', out.status === 'ok' ? 'public, max-age=60' : 'no-store');   // partial and unavailable are not kept
         return res.json(out);
     });
 

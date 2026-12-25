@@ -155,6 +155,44 @@ const MIN = 60_000;
         assert.ok((await t.get('/watch')).text.includes('id="sf-soon-off"'));
     });
 
+    // More rows than five pages hold: live rows, then a stream on a channel live in the guide (bo), then 600 holidays.
+    const long = (...extra) => [
+        ...Array.from({ length: 6 }, (_, i) => ev(`tev_on${i}`, { status: 'live', starts_at: at(-(3 * 60 + i) * MIN) })),
+        ev('tev_bo', { starts_at: at(2 * MIN) }),
+        ...extra,
+        ...Array.from({ length: 600 }, (_, i) => ev(`tev_hol${String(i).padStart(3, '0')}`, { kind: 'holiday', channel: null, starts_at: at((10 + 2 * i) * MIN) })),
+    ];
+
+    await check('partial-after-live-filter-not-empty: a part-read schedule whose only stream is live now is unavailable', async () => {
+        fresh();
+        today.likeToday = true;
+        today.events = long();
+        const api = await t.get('/api/v1/watch/soon');
+        assert.deepStrictEqual(api.json(), { status: 'partial', items: [api.json().items[0]] }, api.text);
+        assert.strictEqual(api.json().items[0].key, 'soon:tev_bo');
+        assert.strictEqual(api.headers.get('cache-control'), 'no-store', 'a part-read schedule is not cached downstream');
+        const page = await t.get('/watch');
+        assert.ok(page.text.includes('id="sf-soon-off"'), 'the schedule is said to be unavailable');
+        assert.ok(!page.text.includes('id="sf-soon-none"'), 'not "nothing is on the schedule": the rest was never read');
+        assert.ok(!page.text.includes('tev_bo'), 'bo is on now, so not also starting soon');
+    });
+
+    await check('a part-read schedule with a stream left shows it and says the rest was not read', async () => {
+        fresh();
+        today.likeToday = true;
+        today.events = long(ev('tev_dee', { starts_at: at(4 * MIN) }));
+        const page = await t.get('/watch');
+        const at0 = page.text.indexOf('id="sf-soon"');
+        const section = page.text.slice(at0, page.text.indexOf('</section>', at0));
+        assert.match(section, /href="https:\/\/openvibe\.today\/e\/tev_dee"/);
+        assert.ok(section.includes('id="sf-soon-partial"'), 'a partial warning beside what was read');
+        assert.ok(!section.includes('tev_bo') && !section.includes('id="sf-soon-none"'));
+        // Read to the end, the same schedule has no warning.
+        fresh();
+        today.events = [ev('tev_dee', { starts_at: at(4 * MIN) })];
+        assert.ok(!(await t.get('/watch')).text.includes('id="sf-soon-partial"'));
+    });
+
     await check('two readers at once share one Today call', async () => {
         fresh();
         today.delay = 150;

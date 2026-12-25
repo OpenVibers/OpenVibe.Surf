@@ -9,7 +9,7 @@
  * holidays of every imported country, plans, quests and events, then the streams. One page can be full before the
  * first scheduled stream, so a full page is followed by the next one (from the last start on, the same rows dropped by
  * id), all within one deadline. A schedule not read to its end is never "nothing scheduled": what was read is the
- * soonest part and is shown; when it holds no stream the schedule is `unavailable`.
+ * soonest part and is shown as `partial`; when it holds no stream the schedule is `unavailable`.
  *
  * Today is the one schedule for the network, so Surf keeps nothing of its own: an entry is a Today event of kind
  * `stream` whose status is still `scheduled`. Cancelled, live and done events are left out (a stream that went live
@@ -99,7 +99,8 @@ function createSoon({ config, fetchImpl = globalThis.fetch, log = console, now =
     }
 
     /**
-     * { status: 'ok', items } or { status: 'unavailable', items: [] }; null when the switch is off. Never throws.
+     * { status: 'ok', items } (read to the end), { status: 'partial', items } (read only in part: the soonest part),
+     * or { status: 'unavailable', items: [] }; null when the switch is off. Never throws.
      */
     async function list() {
         if (!on) return null;
@@ -114,13 +115,31 @@ function createSoon({ config, fetchImpl = globalThis.fetch, log = console, now =
                 return { status: 'unavailable', items: [] };
             }
         }
-        const items = shape(got.events, now());
-        // A schedule read only in part is not an empty day.
-        if (!got.complete && !items.length) return { status: 'unavailable', items: [] };
-        return { status: 'ok', items };
+        return settle(shape(got.events, now()), got.complete);
     }
 
     return { list, on, clear() { cached = null; } };
 }
 
-module.exports = { createSoon, startsIn };
+/**
+ * The answer for what is left: read to the end → 'ok' (an empty list is a truly empty day); read only in part →
+ * 'partial' with what was read, or 'unavailable' when nothing of it is left. A schedule read only in part is never an
+ * empty day, whatever removed its last entry.
+ */
+function settle(items, complete) {
+    if (complete) return { status: 'ok', items };
+    return items.length ? { status: 'partial', items } : { status: 'unavailable', items: [] };
+}
+
+/**
+ * A channel that is on now is not also starting soon: `out` without the entries on `channels` (usernames). Dropping
+ * entries from a schedule read only in part keeps it partial, so its last entry going leaves it 'unavailable', never
+ * "nothing is on the schedule".
+ */
+function without(out, channels) {
+    if (!out || out.status === 'unavailable') return out;
+    const items = out.items.filter((it) => !channels.has(it.channel.username));
+    return settle(items, out.status === 'ok');
+}
+
+module.exports = { createSoon, startsIn, without };

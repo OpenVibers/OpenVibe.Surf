@@ -21,6 +21,7 @@ const { send } = require('../render/layout');
 const { ACCESS_COOKIE } = require('../auth/sso');
 const express = require('express');
 const { ownOrigin } = require('./api');
+const { without: withoutLive } = require('../watch/soon');
 
 const TOPICS = new Set(['all', 'live', 'clips', 'moments']);
 
@@ -96,10 +97,10 @@ function createPageRoutes(ctx) {
             }
         }
         // A channel that is on now is not also starting soon.
+        // A schedule read only in part stays partial, so taking its last entry out is "not available", never empty.
         let upcoming = soonP ? await soonP : null;
         if (upcoming && out && Array.isArray(out.items)) {
-            const live = new Set(out.items.filter((it) => it.kind === 'live').map((it) => it.channel && it.channel.username));
-            upcoming = { ...upcoming, items: upcoming.items.filter((it) => !live.has(it.channel.username)) };
+            upcoming = withoutLive(upcoming, new Set(out.items.filter((it) => it.kind === 'live').map((it) => it.channel && it.channel.username)));
         }
         return page(res, 200, views.watch({ feed: out, topic, soon: upcoming }), req.viewer);
     });

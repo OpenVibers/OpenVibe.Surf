@@ -233,16 +233,18 @@ ${feed && feed.next ? `<a class="sf-more" id="sf-watch-next" href="/watch?topic=
 /**
  * Starting soon, from OpenVibe.Today: streams on the public schedule, under the TV and apart from the guide, so the
  * channel keys never land on one (nothing here plays yet). Each links to its Today page. A schedule Today could not
- * give says so; it is never shown as an empty day. `soon` null (the switch off) draws nothing.
+ * give says so, and one read only in part ('partial') says that beside what was read; neither is ever shown as an
+ * empty day. `soon` null (the switch off) draws nothing.
  */
 function soonBlock(soon) {
     if (!soon) return '';
     const head = `<h2 id="sf-soon-h">Starting soon</h2>`;
-    if (soon.status !== 'ok') return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<p class="sf-note" id="sf-soon-off">The schedule is not available right now. Try again in a moment.</p></section>`;
+    if (soon.status !== 'ok' && soon.status !== 'partial') return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<p class="sf-note" id="sf-soon-off">The schedule is not available right now. Try again in a moment.</p></section>`;
     const items = Array.isArray(soon.items) ? soon.items : [];
     if (!items.length) return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<p class="sf-fine" id="sf-soon-none">Nothing is on the schedule for the next day.</p></section>`;
     const rows = items.map((it) => `<li class="sf-soon-row" id="sf-soon-${esc(idSafe(it.key))}"><a href="${esc(it.page)}"><span class="sf-pill">Soon</span><span class="sf-ch-body"><b>${esc(it.title)}</b><small>@${esc(it.channel.username)} · <time datetime="${esc(it.starts_at)}">${esc(it.why)}</time></small></span></a></li>`).join('');
-    return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<ul class="sf-soon-list">${rows}</ul><p class="sf-fine">From the OpenVibe.Today schedule. Open one to get a reminder.</p></section>`;
+    const part = soon.status === 'partial' ? '<p class="sf-note" id="sf-soon-partial">Only the start of the schedule could be read; more may be on it.</p>' : '';
+    return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}${part}<ul class="sf-soon-list">${rows}</ul><p class="sf-fine">From the OpenVibe.Today schedule. Open one to get a reminder.</p></section>`;
 }
 
 function watch({ feed = null, topic = 'all', soon = null } = {}) {

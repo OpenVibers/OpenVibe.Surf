@@ -87,6 +87,10 @@ With `SURF_WATCH_SOON=1`, `/watch` (All and Live, first page) shows **Starting s
 - A Today that fails, times out (`SURF_WATCH_SOURCE_TIMEOUT_MS`) or answers without a list is
   `{ "status": "unavailable", "items": [] }` (`no-store`) and the page says "The schedule is not available right
   now": never an empty day. Today's answer is cached 60 s; "soon" and the words are worked out again on every read.
+- A schedule Surf could not read to its end (more than 5 pages of 100) is `{ "status": "partial", "items": [...] }`
+  (`no-store`): the soonest part, shown on the page with "Only the start of the schedule could be read". When
+  nothing of it is left (on the page, also after the channels live now are taken out) it is `unavailable`, never
+  "Nothing is on the schedule".
 - Switched off, the route is `404 watch.soon_off`, the page has no section and Today is never asked.
 
 ### Watch together
