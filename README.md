@@ -26,7 +26,7 @@ OpenVibe.Surf is the Surf room. One room, three surfs:
   and a server-side code exchange.
 - **In memory, no database:** no database, no Valkey, no Events. The only state is a 30 s Watch feed cache, a
   60 s Ride cache, the SDK's JWKS cache and the watch-together parties, all in this one process. **A restart ends
-  every watch party.**
+  every watch party** unless `SURF_PARTY_RESUME_KEY` is set (see Watch together).
 
 ## Watch
 
@@ -118,6 +118,14 @@ pasted one, a link to an OpenVibe.Chat room (`https://openvibe.chat/...`, valida
   while others remain, the earliest remaining member becomes host. The last member out starts a 30-minute clock.
   The Map holds at most 200 open parties and 50 members each; an empty party is dropped on the next read 30
   minutes after its last member leaves. Everything is memory only: a restart ends every party.
+- **Through a restart (off by default):** with `SURF_PARTY_RESUME_KEY` set (32+ characters), each member's browser
+  keeps a sealed, httpOnly `surf_party` cookie for that party. Within 10 minutes of a restart the host's cookie brings
+  the party back (same link, host, chat link and position), and the others' bring them back into it. A member who
+  is back first gets one `waiting` event ("Waiting for the host"; the page itself answers 503) and tries again every
+  5 s. After those 10 minutes it is `ended`. Leaving deletes the cookie, so someone who left is never brought back,
+  and a party that ended while Surf kept running never comes back. The page renews its cookie every 2 minutes and
+  when it becomes host (`POST /watch/p/<id>/ticket`); a cookie older than 12 minutes at the restart counts for nothing,
+  so a party whose window passed in an earlier restart stays ended, and a later host outranks an earlier one.
 
 ## Ride
 
