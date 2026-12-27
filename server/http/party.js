@@ -148,7 +148,7 @@ function createPartyRoutes(ctx) {
         resume.remember(res, party, req.viewer);
         let out = null;
         try {
-            out = await feed.feed('all', null);
+            out = await feed.guide('all', null);
         } catch (err) {
             log.warn('[OpenVibe.Surf] watch party page feed failed:', (err && err.message) || err);
         }

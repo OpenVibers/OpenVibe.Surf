@@ -87,11 +87,11 @@ function createPageRoutes(ctx) {
         const soonP = soon && (topic === 'all' || topic === 'live') && !req.query.cursor ? soon.list() : null;
         let out = null;
         try {
-            out = await feed.feed(topic, req.query.cursor || null);
+            out = await feed.guide(topic, req.query.cursor || null);
         } catch (err) {
             // A stale or hand-edited cursor is not a page-level failure: show the first page instead of a 400.
             if (err && err.code === 'watch.invalid_cursor') {
-                out = await safe(() => feed.feed(topic, null));
+                out = await safe(() => feed.guide(topic, null));
             } else {
                 log.warn('[OpenVibe.Surf] watch page failed:', (err && err.message) || err);
             }
