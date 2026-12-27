@@ -391,7 +391,7 @@
             if (kindPill) { kindPill.textContent = LABEL[d.sfKind] || ''; kindPill.className = 'sf-pill sf-pill--' + (d.sfKind || 'clip'); }
             if (meta) {
                 meta.replaceChildren();
-                if (d.sfChannel) { var l = el('a'); l.href = 'https://openvibe.live/@' + encodeURIComponent(d.sfChannel); l.textContent = '@' + d.sfChannel; meta.appendChild(l); }
+                if (d.sfChannel) { var l = el('a'); l.href = 'https://openvibe.live/@' + encodeURIComponent(d.sfChannel); l.textContent = '@' + (d.sfDisplayName || d.sfChannel); meta.appendChild(l); }
             }
             if (c.scrollIntoView && window.innerWidth >= 980) c.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
             if (party && isHost && !opts.fromSync) postCommand({ position_s: 0, playing: true, at: Date.now() });

@@ -213,17 +213,17 @@ function tvBlock({ feed = null, selectedKey = null, empty = null } = {}) {
     const stage = `<div class="sf-tv-main"><div class="sf-tv-screen" data-sf-screen>${media}</div>
 <div class="sf-tv-info"><p class="sf-tv-kind"><span class="sf-pill sf-pill--${esc(k)}">${esc(TV_LABEL[k])}</span><span data-sf-why>${esc(first.why || '')}</span></p>
 <h2 data-sf-title>${esc(first.title || '')}</h2>
-<p class="sf-tv-meta" data-sf-meta>${first.channel && first.channel.username ? `<a href="https://openvibe.live/@${encodeURIComponent(first.channel.username)}">@${esc(first.channel.username)}</a>` : ''}</p>
+<p class="sf-tv-meta" data-sf-meta>${first.channel && first.channel.username ? `<a href="https://openvibe.live/@${encodeURIComponent(first.channel.username)}">@${esc(first.channel.display_name || first.channel.username)}</a>` : ''}</p>
 <p class="sf-tv-keys"><button type="button" class="ovk-btn ovk-btn--quiet ovk-btn--small" data-sf-prev aria-label="Previous channel">${kit.icon('up')}</button><button type="button" class="ovk-btn ovk-btn--quiet ovk-btn--small" data-sf-next aria-label="Next channel">${kit.icon('down')}</button><span class="sf-fine">Swipe, or press <kbd>${kit.icon('up')}</kbd> <kbd>${kit.icon('down')}</kbd></span></p></div></div>`;
     const rows = items.map((it, i) => {
         const rowKind = kindOf(it);
         const rowPlay = it.play || {};
         const on = it === first;
         const hasLen = rowKind !== 'live' && it.duration_seconds != null;
-        return `<li class="sf-ch${on ? ' is-on' : ''}" id="sf-item-${esc(idSafe(it.key))}" data-sf-i="${i}" data-sf-kind="${esc(rowKind)}" data-sf-play-type="${esc(rowPlay.type || '')}"${rowPlay.src ? ` data-sf-src="${esc(rowPlay.src)}"` : ''} data-sf-page="${esc(rowPlay.page || '')}" data-sf-thumb="${esc(it.thumbnail || '')}" data-sf-why="${esc(it.why || '')}" data-sf-channel="${esc((it.channel && it.channel.username) || '')}" data-sf-key="${esc(it.key || '')}">
+        return `<li class="sf-ch${on ? ' is-on' : ''}" id="sf-item-${esc(idSafe(it.key))}" data-sf-i="${i}" data-sf-kind="${esc(rowKind)}" data-sf-play-type="${esc(rowPlay.type || '')}"${rowPlay.src ? ` data-sf-src="${esc(rowPlay.src)}"` : ''} data-sf-page="${esc(rowPlay.page || '')}" data-sf-thumb="${esc(it.thumbnail || '')}" data-sf-why="${esc(it.why || '')}" data-sf-channel="${esc((it.channel && it.channel.username) || '')}" data-sf-display-name="${esc((it.channel && it.channel.username && (it.channel.display_name || it.channel.username)) || '')}" data-sf-key="${esc(it.key || '')}">
 <a class="sf-ch-link" href="${esc(rowPlay.page || '#')}">
 <span class="sf-ch-thumb">${noPicture(rowKind, hasLen ? 'bottom' : rowKind === 'live' ? 'top' : '')}${it.thumbnail ? `<img src="${esc(it.thumbnail)}" alt="" loading="lazy" decoding="async">` : ''}${hasLen ? `<span class="sf-ch-len">${esc(clipLen(it.duration_seconds))}</span>` : ''}${rowKind === 'live' ? '<span class="sf-ch-live">LIVE</span>' : ''}</span>
-<span class="sf-ch-body"><b>${esc(it.title || '')}</b><small>${it.channel && it.channel.username ? `@${esc(it.channel.username)} · ` : ''}${esc(it.why || TV_LABEL[rowKind])}</small></span>
+<span class="sf-ch-body"><b>${esc(it.title || '')}</b><small>${it.channel && it.channel.username ? `@${esc(it.channel.display_name || it.channel.username)} · ` : ''}${esc(it.why || TV_LABEL[rowKind])}</small></span>
 </a></li>`;
     }).join('');
     return `<div class="sf-tv" id="sf-tv" data-sf-tv data-sf-start="${start}">${stage}<aside class="sf-guide" aria-labelledby="sf-guide-h"><h2 id="sf-guide-h">Up next</h2><ol class="sf-chs" id="sf-watch-feed">${rows}</ol>
@@ -242,7 +242,7 @@ function soonBlock(soon) {
     if (soon.status !== 'ok' && soon.status !== 'partial') return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<p class="sf-note" id="sf-soon-off">The schedule is not available right now. Try again in a moment.</p></section>`;
     const items = Array.isArray(soon.items) ? soon.items : [];
     if (!items.length) return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}<p class="sf-fine" id="sf-soon-none">Nothing is on the schedule for the next day.</p></section>`;
-    const rows = items.map((it) => `<li class="sf-soon-row" id="sf-soon-${esc(idSafe(it.key))}"><a href="${esc(it.page)}"><span class="sf-pill">Soon</span><span class="sf-ch-body"><b>${esc(it.title)}</b><small>@${esc(it.channel.username)} · <time datetime="${esc(it.starts_at)}">${esc(it.why)}</time></small></span></a></li>`).join('');
+    const rows = items.map((it) => `<li class="sf-soon-row" id="sf-soon-${esc(idSafe(it.key))}"><a href="${esc(it.page)}"><span class="sf-pill">Soon</span><span class="sf-ch-body"><b>${esc(it.title)}</b><small>@${esc(it.channel.display_name || it.channel.username)} · <time datetime="${esc(it.starts_at)}">${esc(it.why)}</time></small></span></a></li>`).join('');
     const part = soon.status === 'partial' ? '<p class="sf-note" id="sf-soon-partial">Only the start of the schedule could be read; more may be on it.</p>' : '';
     return `<section class="sf-soon" id="sf-soon" aria-labelledby="sf-soon-h">${head}${part}<ul class="sf-soon-list">${rows}</ul><p class="sf-fine">From the OpenVibe.Today schedule. Open one to get a reminder.</p></section>`;
 }
