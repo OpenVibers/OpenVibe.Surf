@@ -21,6 +21,8 @@
  * the same channel sit next to each other when another channel is available. The merged page is cached 30 s;
  * every Live source is given 2 s and a source that fails is left out and named in `sources`.
  */
+const { when } = require('openvibe-shared/kit');
+
 const DEFAULT_TOPIC = 'all';
 const TOPICS = ['all', 'live', 'clips', 'moments'];
 const SOURCE_NAMES = ['live', 'clips', 'moments'];
@@ -132,12 +134,13 @@ function separateChannels(items) {
 
 function rank(source, topic) {
     if (topic === 'live') return separateChannels(sortLive(source.live));
-    if (topic === 'clips') return separateChannels(sortFresh(source.clips));
-    if (topic === 'moments') return separateChannels(sortFresh(source.moments));
-    // Live stays first, always: separate channels within the live block and within the content block, then fix
-    // only the boundary between the two by pulling a content card from another channel forward.
-    const live = separateChannels(sortLive(source.live));
-    let content = separateChannels(interleave(source.moments, source.clips));
+    // Compare with the order *before* variety: interleaving by kind isn't a promotion, and a second
+    // pass at the live/content boundary can undo an earlier move.
+    const live = topic === 'all' ? separateChannels(sortLive(source.live)) : [];
+    const original = topic === 'clips' ? sortFresh(source.clips)
+        : topic === 'moments' ? sortFresh(source.moments) : interleave(source.moments, source.clips);
+    const position = new Map(original.map((card, index) => [card, index]));
+    let content = separateChannels(original);
     if (live.length && content.length) {
         const prev = live[live.length - 1];
         if (prev.channel.username && content[0].channel.username === prev.channel.username) {
@@ -148,7 +151,20 @@ function rank(source, topic) {
             }
         }
     }
-    return [...live, ...content];
+    return [...live, ...content.map((card, index) => index < position.get(card) ? { ...card, promoted: true } : card)];
+}
+
+// Live supplies instants, not local clock readings. Never let the date parser guess a missing zone or
+// turn a future/malformed timestamp into "just now". Shared supplies the same short labels as the shell.
+function guideAge(value, now) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+    const t = Date.parse(value);
+    if (!Number.isFinite(t) || t > now) return null;
+    // Date.parse normalizes e.g. February 30 into March; that is not a creation date we know.
+    const dayPart = value.slice(0, 10);
+    if (new Date(dayPart + 'T00:00:00Z').toISOString().slice(0, 10) !== dayPart) return null;
+    const day = Math.floor((now - t) / 86400000);
+    return day ? day + (day === 1 ? ' day ago' : ' days ago') : when(t, now).text;
 }
 
 const encodeCursor = (value) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
@@ -264,7 +280,7 @@ function createWatchFeed({ config, fetchImpl = globalThis.fetch, log = console, 
      * One merged page. `cursor` is this feed's opaque cursor (it carries each Live source's cursor). A bad cursor
      * or topic is a WatchError; a failing source never is — it is left out and named.
      */
-    async function feed(topic = DEFAULT_TOPIC, cursorRaw = null) {
+    async function rankedPage(topic = DEFAULT_TOPIC, cursorRaw = null) {
         const name = String(topic || DEFAULT_TOPIC);
         if (!TOPICS.includes(name)) throw new WatchError(400, 'watch.invalid_topic', 'topic must be all, live, clips or moments.');
         const cursor = decodeCursor(cursorRaw);
@@ -295,7 +311,7 @@ function createWatchFeed({ config, fetchImpl = globalThis.fetch, log = console, 
         if (nexts.moments) nextParts.moments = nexts.moments;
         const result = {
             topic: name,
-            items: rank(value, name).map(({ created_at, ...card }) => card),
+            items: rank(value, name),
             next: Object.keys(nextParts).length ? encodeCursor(nextParts) : null,
             sources: status,
             partial: failed.length > 0,
@@ -307,6 +323,24 @@ function createWatchFeed({ config, fetchImpl = globalThis.fetch, log = console, 
             if (cache.size > 100) cache.delete(cache.keys().next().value);
         }
         return result;
+    }
+
+    // Both views use the same cached source page. The public feed keeps its original shape and copy;
+    // only the HTML guide gets the relative age at render time and its actual reorder reason.
+    async function feed(topic, cursor) {
+        const page = await rankedPage(topic, cursor);
+        return { ...page, items: page.items.map(({ created_at, promoted, ...card }) => card) };
+    }
+
+    async function guide(topic, cursor) {
+        const page = await rankedPage(topic, cursor);
+        const at = now();
+        return { ...page, items: page.items.map(card => {
+            if (card.kind === 'live') return card;
+            const age = guideAge(card.created_at, at);
+            const label = !age && card.kind === 'clip' ? 'Clip' : card.why;
+            return { ...card, why: [label, age || 'age unknown', ...(card.promoted ? ['Moved up to avoid repeating a channel'] : [])].join(' · ') };
+        }) };
     }
 
     /** Readiness: is Live answering at all? Any 2xx counts; 404 is a service that is not Live. */
@@ -324,7 +358,7 @@ function createWatchFeed({ config, fetchImpl = globalThis.fetch, log = console, 
 
     function clear() { cache.clear(); }
 
-    return { feed, probe, clear, get cached() { return cache; } };
+    return { feed, guide, probe, clear, get cached() { return cache; } };
 }
 
 module.exports = {
