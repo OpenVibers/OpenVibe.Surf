@@ -26,6 +26,9 @@ const tiles = (html) => [...html.matchAll(/<li class="sf-ch[^"]*"[^>]*data-sf-ki
         t.upstreams.state.clips = clips;
         t.ctx.feed.clear();
         assert.strictEqual(r.status, 200, r.text);
+        assert.match(r.text, /data-sf-channel="ada"[^>]*data-sf-display-name="Ada"/);
+        assert.match(r.text, /@Ada/);
+        assert.ok(!r.text.includes('data-sf-channel="Ada"'), 'navigation keeps the lowercase handle');
         const list = tiles(r.text);
         assert.deepStrictEqual([...new Set(list.map((x) => x.kind))].sort(), ['clip', 'live', 'moment'], 'the guide has every kind');
         const label = { live: 'Live', clip: 'Clip', moment: 'AI moment' };
