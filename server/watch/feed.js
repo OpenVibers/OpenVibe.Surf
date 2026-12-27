@@ -76,7 +76,8 @@ function channelOf(c) {
     const username = typeof ch.username === 'string' && ch.username ? ch.username.slice(0, 64) : null;
     return {
         username,
-        display_name: clean(ch.display_name || username || 'Unknown channel', 80) || 'Unknown channel',
+        // A blank or whitespace-only display name falls back to the handle; only a card with no handle is unknown.
+        display_name: clean(ch.display_name, 80) || clean(username, 80) || 'Unknown channel',
         avatar_url: /^https:\/\/[^\s"'<>]{1,500}$/.test(String(ch.avatar_url || '')) ? String(ch.avatar_url) : null,
     };
 }

@@ -8,6 +8,8 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+const { parseHTML } = require('linkedom');
 const { boot, check, done } = require('./helpers/boot');
 
 const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'surf.css'), 'utf8');
@@ -42,6 +44,63 @@ const tiles = (html) => [...html.matchAll(/<li class="sf-ch[^"]*"[^>]*data-sf-ki
         const bare = list.filter((x) => !x.thumb.includes('<img'));
         assert.strictEqual(bare.length, 1, 'the clip with no picture has no img');
         assert.match(bare[0].thumb, /<span>Clip<\/span>/);
+    });
+
+    await check('blank-display-falls-back-to-handle: a known handle with a blank display name is labelled by its handle', async () => {
+        // The review's case: a known channel whose display name is blank came out of the feed as 'Unknown channel', so
+        // the TV, the guide and every later channel change read "@Unknown channel" over a link to /@sample.
+        t.ctx.feed.clear();
+        const clips = t.upstreams.state.clips;
+        t.upstreams.state.clips = [
+            { ...clips[0], key: 'clip:301', id: 301, href: '/clip/301', created_at: '2026-10-28T12:00:00.000Z', channel: { username: 'sample', display_name: '   ', avatar_url: null } },
+            { ...clips[0], key: 'clip:302', id: 302, href: '/clip/302', created_at: '2026-10-28T11:00:00.000Z', channel: { username: 'sample2', display_name: 'Sample', avatar_url: null } },
+            { ...clips[0], key: 'clip:303', id: 303, href: '/clip/303', created_at: '2026-10-28T10:00:00.000Z', channel: null },
+        ];
+        const r = await t.get('/watch?topic=clips');
+        t.upstreams.state.clips = clips;
+        t.ctx.feed.clear();
+        assert.strictEqual(r.status, 200, r.text);
+
+        // Server-rendered: the TV's label and the guide row for the blank one read @sample; the link is unchanged.
+        const meta = /<p class="sf-tv-meta" data-sf-meta>([\s\S]*?)<\/p>/.exec(r.text);
+        assert.ok(meta, 'the TV has its channel line');
+        assert.strictEqual(meta[1], '<a href="https://openvibe.live/@sample">@sample</a>');
+        const row = (key) => { const m = new RegExp(`<li class="sf-ch[^"]*"[^>]*data-sf-key="${key}">[\\s\\S]*?</li>`).exec(r.text); assert.ok(m, `${key} is in the guide`); return m[0]; };
+        assert.match(row('clip:301'), /data-sf-channel="sample" data-sf-display-name="sample"/);
+        assert.match(row('clip:301'), /<small>@sample · /);
+        assert.match(row('clip:302'), /data-sf-channel="sample2" data-sf-display-name="Sample"/, 'a known display name keeps its spelling');
+        assert.match(row('clip:302'), /<small>@Sample · /);
+        assert.match(row('clip:303'), /data-sf-channel="" data-sf-display-name=""/, 'a card with no identity has no channel');
+        assert.doesNotMatch(row('clip:303'), /<small>@/);
+        assert.doesNotMatch(r.text, /Unknown channel/, 'no known handle is called Unknown channel');
+
+        // In the page: changing channel draws the same labels over the same canonical links.
+        const w = parseHTML(r.text);
+        const doc = w.document;
+        const make = doc.createElement.bind(doc);
+        doc.createElement = (tag, ...rest) => {
+            const e = make(tag, ...rest);
+            if (String(tag).toLowerCase() === 'video') { e.canPlayType = () => 'maybe'; e.play = () => Promise.resolve(); e.pause = () => {}; }
+            return e;
+        };
+        const surfJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'surf.js'), 'utf8');
+        vm.runInContext(surfJs, vm.createContext({
+            window: w, document: doc, console, fetch: () => new Promise(() => {}),
+            setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+            performance: { now: () => 0 },
+        }));
+        const click = (sel) => doc.querySelector(sel).dispatchEvent(new w.Event('click', { bubbles: true, cancelable: true }));
+        const label = () => { const a = doc.querySelector('[data-sf-meta] a'); return a ? [a.textContent, a.getAttribute('href')] : null; };
+        const on = () => doc.querySelector('.sf-ch.is-on').getAttribute('data-sf-key');
+        click('[data-sf-next]');
+        assert.strictEqual(on(), 'clip:302');
+        assert.deepStrictEqual(label(), ['@Sample', 'https://openvibe.live/@sample2']);
+        click('[data-sf-next]');
+        assert.strictEqual(on(), 'clip:303');
+        assert.strictEqual(label(), null, 'a card with no identity has no channel link');
+        click('.sf-ch[data-sf-key="clip:301"] .sf-ch-link');
+        assert.strictEqual(on(), 'clip:301');
+        assert.deepStrictEqual(label(), ['@sample', 'https://openvibe.live/@sample']);
     });
 
     await check('the picture is laid over the fallback, so a broken one shows the fallback without a script', () => {
