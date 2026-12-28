@@ -2,7 +2,7 @@
  *   - Watch: the TV plays clips and moments in the page (native HLS, else hls.js from /vendor, loaded only then);
  *     ↑ ↓, the buttons, a swipe on the screen or a tap in the guide change channel; live streams open on Live.
  *   - Web: the form starts the task in the page (POST /api/v1/web/tasks) and goes to it; examples fill the box.
- *   - Home: the run motif's timer and speed tick. */
+ *   - Home: the run motif's timer and speed tick, and the home rests when nobody is there (homeRest). */
 (function () {
     'use strict';
     var reduced = function () { try { return document.documentElement.getAttribute('data-ov-motion') === 'off'; } catch (e) { return false; } };
@@ -12,24 +12,108 @@
         var t = document.querySelector('[data-sf-timer]'), sp = document.querySelector('[data-sf-speed]');
         if (!t || t.dataset.ticking || reduced()) return;
         t.dataset.ticking = '1';
-        var start = performance.now() - 12384;
+        // The run's clock counts only while it ticks, so a timer that rested goes on from the time it shows (no jump).
+        var shown = 12384, since = 0;
         // 2026-11-28: twenty times a second, and only while the motif is on screen. Every frame, for as long as the page
         // was open, the new text restyled, laid out and repainted the whole page (idle at 4x CPU: about 5 s of every 8).
+        // 12-28: each tick still laid the page out (212 layouts in 10 s untouched), so it also rests with the home.
         var timer = 0;
         var tick = function () {
             if (!document.body.contains(t)) { clearInterval(timer); timer = 0; return; }
-            var ms = (performance.now() - start) % 59999, m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000), x = Math.floor(ms % 1000);
+            var ms = (shown + performance.now() - since) % 59999, m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000), x = Math.floor(ms % 1000);
             t.textContent = m + ':' + String(s).padStart(2, '0') + '.' + String(x).padStart(3, '0');
             if (sp) sp.textContent = (1180 + Math.round(140 * Math.sin(ms / 700))).toLocaleString('en-US').replace(',', ' ');
         };
         var run = function (on) {
-            if (on && !timer) { tick(); timer = setInterval(tick, 50); }
-            else if (!on && timer) { clearInterval(timer); timer = 0; }
+            if (on && !timer) { since = performance.now(); tick(); timer = setInterval(tick, 50); }
+            else if (!on && timer) { shown += performance.now() - since; clearInterval(timer); timer = 0; }
         };
         var inView = true;
-        if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { inView = es[es.length - 1].isIntersecting; run(inView && !document.hidden); }).observe(t);
+        var sync = function () { run(document.body.contains(t) && inView && !document.hidden && !resting); };
+        if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { inView = es[es.length - 1].isIntersecting; sync(); }).observe(t);
         else run(true);
-        document.addEventListener('visibilitychange', function () { run(inView && !document.hidden); });
+        document.addEventListener('visibilitychange', sync);
+        onRest = sync;
+    }
+
+    // ── Home: at rest it rests ────────────────────────────────
+    // A home page at rest does nothing (openvibe.design/rules, 12-28; measured on openvibe.surf 15 s after opening, then
+    // 10 s untouched: nine speed lines and the Web scene's ring below the screen still ran, and the timer laid the page
+    // out 212 times). Someone is here while they point, touch, scroll, press a key or move the focus, and for the first
+    // REST_MS after opening; REST_MS after the last of those the home rests (data-sf-rest on the run motif):
+    //   - each of the page's own endless loops (sf-*) finishes the round it is in and keeps that end pose (a speed line
+    //     fades out, the ring has grown and faded), and the timer stops on the time it shows;
+    //   - a loop off the screen holds where it is at once, someone here or not;
+    //   - the next input wakes it: each loop goes on from the pose it rests in, the timer from the time it shows.
+    // Web Animations timing only (updateTiming, currentTime), never play()/pause(), so the shared off-screen pause
+    // (theme-loader's data-ov-offscreen) and Calm's pace keep working; Motion Off has no endless loop to rest.
+    var REST_MS = 8000, resting = false, restLast = 0, restTimer = 0, restWired = false, onRest = null;
+    var restScope = null, restIo = null, restQueued = 0, loopState = new WeakMap(), shownEl = new WeakMap();
+    // Seen, a loop ends with the round it is in; unseen, it ends where it is now (held). A held one that comes into
+    // view while the home rests goes on to the end of that round, so what is seen at rest is always an end pose.
+    function stopLoop(a, seen) {
+        var s = loopState.get(a);
+        if (!s) loopState.set(a, s = { fill: a.effect.getTiming().fill, rest: false, held: false });
+        if (s.rest && s.held === !seen) return;
+        var now = a.currentTime, t = a.effect.getTiming(), at = Math.max(0, (now - t.delay) / t.duration);
+        s.rest = true; s.held = !seen;
+        a.effect.updateTiming({ iterations: seen ? Math.max(1, Math.ceil(at)) : at, fill: 'forwards' });
+        a.currentTime = now;
+    }
+    function goLoop(a) {
+        var s = loopState.get(a);
+        if (!s || !s.rest) return;
+        s.rest = false;
+        var now = a.currentTime;
+        a.effect.updateTiming({ iterations: Infinity, fill: s.fill });
+        a.currentTime = now;   // a finished one would otherwise jump to where its clock is now
+    }
+    function syncLoops() {
+        restQueued = 0;
+        var scope = restScope;
+        if (!scope || !scope.isConnected) return;
+        scope.getAnimations({ subtree: true }).forEach(function (a) {
+            var s = loopState.get(a), t = a.effect && a.effect.getTiming(), el = a.effect && a.effect.target;
+            if (!el || !/^sf-/.test(a.animationName || '') || a.currentTime == null || !(t.duration > 0) || !((s && s.rest) || t.iterations === Infinity)) return;
+            if (restIo && !shownEl.has(el)) { shownEl.set(el, true); restIo.observe(el); }
+            var seen = shownEl.get(el) !== false;
+            try { if (resting || !seen) stopLoop(a, seen); else goLoop(a); } catch (e) { /* gone mid-way: nothing to hold */ }
+        });
+    }
+    function queueLoops() { if (!restQueued) restQueued = setTimeout(syncLoops, 50); }
+    function setRest(on) {
+        resting = on;
+        var run = restScope && restScope.querySelector('[data-sf-run]');
+        if (run) run.toggleAttribute('data-sf-rest', on);
+        if (onRest) onRest();
+        syncLoops();
+    }
+    function restCheck() {
+        var left = restLast + REST_MS - Date.now();
+        restTimer = left > 0 ? setTimeout(restCheck, left) : 0;
+        if (left <= 0 && !resting) setRest(true);
+    }
+    function someoneHere() {
+        restLast = Date.now();
+        if (resting) setRest(false);
+        if (!restTimer) restTimer = setTimeout(restCheck, REST_MS);
+    }
+    function homeRest() {
+        var run = document.querySelector('[data-sf-run]'), scope = run && (run.closest('.sf-wrap') || document.body);
+        if (!scope) { restScope = null; if (restIo) restIo.disconnect(); return; }   // another page (Boost): nothing to rest
+        if (scope === restScope || typeof scope.getAnimations !== 'function') return;
+        if (!restWired) {
+            restWired = true;
+            ['pointermove', 'pointerdown', 'touchstart', 'wheel', 'scroll', 'keydown', 'focusin'].forEach(function (ev) { window.addEventListener(ev, someoneHere, { passive: true, capture: true }); });
+        }
+        restScope = scope;
+        if (restIo) restIo.disconnect();
+        shownEl = new WeakMap();
+        restIo = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) { es.forEach(function (e) { shownEl.set(e.target, e.isIntersecting); }); queueLoops(); }) : null;
+        // A loop drawn later (a scene opened on a phone) starts resting too.
+        scope.addEventListener('animationstart', queueLoops);
+        someoneHere();
+        queueLoops();
     }
 
     // ── Watch: the TV ─────────────────────────────────────────
@@ -632,7 +716,7 @@
         if (root.getAttribute('data-sf-desk-open') === '1') timer = setInterval(refresh, 3000);
     }
 
-    function run() { runMotif(); tv(); webForm(); webTask(); }
+    function run() { runMotif(); homeRest(); tv(); webForm(); webTask(); }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
     document.addEventListener('ov:boost:load', run);
 })();

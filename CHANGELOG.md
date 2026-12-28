@@ -2,6 +2,13 @@
 
 What changed in OpenVibe.Surf, newest first. Each site also publishes its patch notes at /updates.
 
+## Unreleased — the home rests when nobody is there
+
+- **The home does nothing at rest** (12-28, openvibe.design/rules): 8 s after the last pointer, touch, scroll, key or
+  focus, each speed line finishes its round and the run's timer stops on the time it shows; the next input wakes them
+  from the same pose and time. A loop off the screen holds at once, so the Web scene's ring no longer runs below the
+  fold. On a local Surf at 1280 px, 10 s untouched went from 210 layouts and about 7 % busy to 4 layouts and 0.1 %.
+
 ## Unreleased — watch parties through a restart
 
 - **A brief restart need not end a party** (plan 224, off by default): with `SURF_PARTY_RESUME_KEY` set, each
