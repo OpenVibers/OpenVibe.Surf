@@ -18,7 +18,8 @@ OpenVibe.Surf (`https://openvibe.surf`) is one room with three surfs:
   `SURF_PARTY_RESUME_KEY` is set (off by default): then the members' own browsers carry the party through a restart.
 - **Pages:** server-rendered through the OpenVibe Frame (`openvibe-shared/shell`), readable without
   JavaScript; `public/js/surf.js` adds the TV (native HLS, else `/vendor/hls.light.min.js` only when
-  needed), the Web form and the home timer. Own CSS in `public/css`; no bundler.
+  needed), the Web form, the home timer and the home's rest (8 s with no input: Surf's own `sf-*` loops end their
+  round and the timer stops; off the screen they hold at once; tested by `test/home-rests-chrome.test.js`). Own CSS in `public/css`; no bundler.
 
 ## Who calls it, what it calls
 
