@@ -73,6 +73,10 @@ function layout({ title, description, canonical, path, robots = 'index, follow',
         navLinks: NAV,
         navbar,
         footer,
+        // No shared fold (openvibe-shared 4.583.0, docs/fold.md): it folds the footer below a phone's first screen and
+        // opens it 10 s after the page went still, which is when Surf's home rests (8 s, surf.js homeRest): the footer
+        // drawn then laid out the resting home 11 times (test/home-rests-chrome.test.js, 390 px). Surf folds nothing else.
+        fold: false,
         head: `${appIcon.headTags({ site: 'surf' })}
 <link rel="stylesheet" href="${esc(ovServe.url('kit.css'))}">
 <link rel="stylesheet" href="${esc(ovServe.url('room.css'))}">
