@@ -495,6 +495,8 @@
         });
         document.addEventListener('keydown', function (e) {
             if (!document.body.contains(root)) return;
+            // On a TV the arrows move focus through the guide. Enter picks the channel.
+            if (document.documentElement.classList.contains('ov-tv')) return;
             var t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
             if (following()) return;
             if (e.key === 'ArrowDown') { e.preventDefault(); show(cur + 1, 1); } else if (e.key === 'ArrowUp') { e.preventDefault(); show(cur - 1, -1); }
