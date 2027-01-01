@@ -27,7 +27,10 @@ const { boot, check, done } = require('./helpers/boot');
             assert.ok(r.text.includes(`<loc>https://openvibe.surf${path}</loc>`), `sitemap has ${path}`);
         }
         assert.match(r.text, /<loc>https:\/\/openvibe\.surf\/ride\/surf_lagoon<\/loc>/);
-        assert.match(r.text, /<lastmod>2026-/);
+        // lastmod is the day STATUS.json was last updated, not a fixed year.
+        const updated = String(JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'STATUS.json'), 'utf8')).updated).slice(0, 10);
+        assert.match(updated, /^\d{4}-\d{2}-\d{2}$/);
+        assert.ok(r.text.includes(`<loc>https://openvibe.surf/</loc><lastmod>${updated}</lastmod>`), `the home's lastmod is ${updated}`);
     });
 
     await check('llms-full.txt (SEO-33): the site in full, from the same descriptor as llms.txt', async () => {
