@@ -27,7 +27,12 @@ const { boot, check, done } = require('./helpers/boot');
             assert.ok(r.text.includes(`<loc>https://openvibe.surf${path}</loc>`), `sitemap has ${path}`);
         }
         assert.match(r.text, /<loc>https:\/\/openvibe\.surf\/ride\/surf_lagoon<\/loc>/);
-        assert.match(r.text, /<lastmod>2026-/);
+        // lastmod is the day STATUS.json was last updated, on every URL, whatever the year.
+        const updated = String(require('../STATUS.json').updated).slice(0, 10);
+        assert.match(updated, /^\d{4}-\d{2}-\d{2}$/);
+        const urls = r.text.match(/<url>[\s\S]*?<\/url>/g) || [];
+        assert.ok(urls.length >= 6, `${urls.length} urls`);
+        for (const u of urls) assert.ok(u.includes(`<lastmod>${updated}</lastmod>`), u);
     });
 
     await check('llms-full.txt (SEO-33): the site in full, from the same descriptor as llms.txt', async () => {
